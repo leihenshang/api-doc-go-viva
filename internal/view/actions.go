@@ -1,8 +1,10 @@
 package view
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -2067,4 +2069,22 @@ func (m *Model) reloadRequestFromDisk() {
 		m.req.note = "已重新加载磁盘上的版本"
 	}
 	m.invalidator.Invalidate()
+}
+
+// formatBodyJSON 把请求体按 2 空格缩进整理；解析不了就原样不动并给出原因。
+// 用 json.Indent 而不是 Unmarshal + Marshal：前者不动键顺序、也不把数字变成浮点。
+func (m *Model) formatBodyJSON() {
+	text := strings.TrimSpace(m.req.bodyRaw)
+	if text == "" {
+		m.bodyErr = "请求体是空的，没有可格式化的内容"
+		return
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(text), "", "  "); err != nil {
+		m.bodyErr = "JSON 解析失败：" + err.Error()
+		return
+	}
+	m.bodyErr = ""
+	m.req.bodyRaw = buf.String()
+	m.markEdited()
 }

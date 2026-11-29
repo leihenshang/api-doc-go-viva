@@ -712,6 +712,7 @@ type Model struct {
 	sending  bool
 	status   string
 	copyNote string
+	bodyErr  string // 请求体格式化失败的原因（显示在请求体 tab 里）
 	reason   string
 	elapsed  string
 	size     string

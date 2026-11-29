@@ -331,10 +331,24 @@ func (m *Model) bodyTab(c ui.C) {
 	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 		ui.Text(c, "类型").FontSize(fs(11)).Muted()
 		if ui.Select(c, &m.req.bodyType, bodyTypes, nil).Width(px(140)).Changed() {
+			// 换了类型，上一种类型的格式化错误不该继续挂着（切到 text 还写着
+			// 「JSON 解析失败」会让人以为 text 也有问题）。
+			m.bodyErr = ""
 			m.markEdited()
+		}
+		// JSON 是唯一有「格式」可说的一种：给一个按两空格缩进整理的动作。
+		// 手敲/粘进来的 JSON 常常挤成一行，读不了也 diff 不了。
+		if m.req.bodyType == "json" {
+			if ui.Button(c, "格式化").Icon(IconSliders).Ghost().Small().
+				Tooltip("按 2 空格缩进整理 JSON（解析失败会提示原因）").Clicked() {
+				c.After(m.formatBodyJSON)
+			}
 		}
 		ui.Spacer(c)
 	})
+	if m.bodyErr != "" {
+		ui.Text(c, m.bodyErr).FontSize(fs(11)).Color(c.Theme().Danger).MaxLines(2)
+	}
 	switch m.req.bodyType {
 	case "", "none":
 		ui.Text(c, "无请求体（空字符串与 `none` 同义）。").FontSize(fs(11)).Muted()
@@ -346,7 +360,11 @@ func (m *Model) bodyTab(c ui.C) {
 			m.markEdited()
 		}
 	}
-	m.fieldEditor(c)
+	// 字段表只在 json 下有语义：form / multipart 有自己的表单，text 是纯文本，
+	// none 连正文都没有 —— 都开着只会让界面看起来像两套并存。
+	if m.req.bodyType == "json" {
+		m.fieldEditor(c)
+	}
 }
 
 // fieldEditor 编辑请求体字段表（body.fields）：字段名 / 类型 / 必填 / 示例 / 说明。
