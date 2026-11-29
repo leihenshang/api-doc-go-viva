@@ -320,3 +320,58 @@ func TestWriteToolAsksConfirm(t *testing.T) {
 		t.Fatalf("审计应记一条 write=true / ok=false：%+v", rows)
 	}
 }
+
+// 列表里文档写「名称（路径）」、gRPC 写 GRPC：
+// 之前文档只写文件名（同一篇 README 在 list_docs 里是名字、在 list_requests 里是文件名），
+// gRPC 条目的方法列是空的，看不出类型。
+func TestListRequestsLabelsDocsAndGRPC(t *testing.T) {
+	dir := writeCollection(t)
+	cs := openSession(t, func() []string { return []string{dir} })
+
+	entries := toolText(t, cs, "list_requests", map[string]any{})
+	if !strings.Contains(entries, "指南（docs/指南.md）") {
+		t.Fatalf("文档应写成「名称（路径）」：\n%s", entries)
+	}
+	if strings.Contains(entries, "- MD  docs/指南.md") {
+		t.Fatalf("还是只有文件名：\n%s", entries)
+	}
+}
+
+// 变量没解析出来时，错误要带上缺了哪个变量，否则只有一句
+// 「unsupported protocol scheme」——看不出该去设什么。
+func TestSendRequestReportsMissingVars(t *testing.T) {
+	dir := writeCollection(t)
+	if err := os.WriteFile(filepath.Join(dir, "缺变量.yml"), []byte(`info:
+  name: 缺变量
+  type: http
+  seq: 2
+http:
+  method: GET
+  url: '{{host}}/health'
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cs := openSession(t, func() []string { return []string{dir} })
+
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{
+		Name: "send_request", Arguments: map[string]any{"path": "缺变量.yml"},
+	})
+	if err != nil {
+		t.Fatalf("调用失败：%v", err)
+	}
+	if !res.IsError {
+		t.Fatal("应当返回错误结果")
+	}
+	msg := ""
+	for _, part := range res.Content {
+		if text, ok := part.(*sdk.TextContent); ok {
+			msg += text.Text
+		}
+	}
+	if !strings.Contains(msg, "未解析变量") || !strings.Contains(msg, "host") {
+		t.Fatalf("错误信息应点名缺的变量：%q", msg)
+	}
+	if strings.Contains(msg, "%7B%7B") {
+		t.Fatalf("地址里的花括号应还原成 {{ }}：%q", msg)
+	}
+}

@@ -185,10 +185,20 @@ func (s *Service) ListRequests(_ context.Context, in ListArgs) (string, error) {
 	fmt.Fprintf(&b, "集合 %s（%d 条）：\n", ws.Name, len(entries))
 	for _, entry := range entries {
 		if entry.IsDoc() {
-			fmt.Fprintf(&b, "- MD  %s（文档）%s\n", entry.File, groupSuffix(entry.Group))
+			// 文档用「名称（路径）」，与 list_docs 同一套写法 ——
+			// 之前这里只写文件名，同一篇 README 在两个工具里是两个叫法。
+			label := entry.File
+			if name := strings.TrimSpace(entry.Name); name != "" {
+				label = name + "（" + entry.File + "）"
+			}
+			fmt.Fprintf(&b, "- MD  %s%s\n", label, groupSuffix(entry.Group))
 			continue
 		}
-		fmt.Fprintf(&b, "- %-4s %s  %s%s\n", entry.Method, entry.Name, entry.File, groupSuffix(entry.Group))
+		method := entry.Method
+		if method == "" && entry.Kind == explorer.KindGRPC {
+			method = "GRPC" // gRPC 条目没有 HTTP 方法，留空这一列就是个空洞
+		}
+		fmt.Fprintf(&b, "- %-4s %s  %s%s\n", method, entry.Name, entry.File, groupSuffix(entry.Group))
 	}
 	return b.String(), nil
 }
@@ -390,6 +400,12 @@ func (s *Service) SendRequest(ctx context.Context, in SendArgs) (string, error) 
 	defer cancel()
 	out := send.Do(runCtx, plan)
 	if out.Err != "" {
+		// 变量没解析出来时，底层只会给出「unsupported protocol scheme」这种看不懂的话，
+		// 把缺的变量名一起带上，AI / 用户才知道下一步该 set_env_var 还是改地址。
+		if len(out.Missing) > 0 {
+			return "", fmt.Errorf("发送失败：%s（未解析变量：%s —— 先用 list_envs 看有哪些环境，或用 set_env_var 设置）",
+				unescapeURL(out.Err), strings.Join(out.Missing, ", "))
+		}
 		return "", fmt.Errorf("发送失败：%s", out.Err)
 	}
 	var b strings.Builder
@@ -455,4 +471,12 @@ func humanBytes(n int) string {
 	default:
 		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 	}
+}
+
+// unescapeURL 把底层错误里被转义的 {{var}} 还原成人能读的样子：
+// net/http 会把地址里的花括号编码成 %7B%7B，报错信息直接给出去没人看得懂。
+func unescapeURL(msg string) string {
+	msg = strings.ReplaceAll(msg, "%7B%7B", "{{")
+	msg = strings.ReplaceAll(msg, "%7D%7D", "}}")
+	return msg
 }
