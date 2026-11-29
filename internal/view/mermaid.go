@@ -1,6 +1,7 @@
 package view
 
 import (
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -54,9 +55,12 @@ type mermaidDiagram struct {
 	kind        mermaidKind
 	title       string
 	leftToRight bool
-	// edgeCurve 取自 %%{init: {"flowchart": {"curve": "..."}}}%%，默认按 mermaid 的 basis
-	// 画平滑曲线；写 linear / step* 时改成直角折线（dagre 给的折点本来就是正交的）。
+	// 取自 %%{init: {"flowchart": {...}}}%%，零值表示按渲染器自己的默认：
+	//   edgeCurve —— basis（平滑曲线）/ linear·step*（直角折线）
+	//   nodeSep / rankSep —— 节点间距与层间距，对应 mermaid 的 nodeSpacing / rankSpacing
 	edgeCurve string
+	nodeSep   float32
+	rankSep   float32
 	note      string // 不支持时的原因（画一行灰字，而不是静默空白）
 
 	nodes []mermaidNode
@@ -211,27 +215,52 @@ type mermaidSegment struct {
 }
 
 // parseMermaid 只认两类图，够验证链路。
-// initCurve 从一行 %%{init: ...}%% 里取 flowchart.curve 的值；没有就返回空。
-// 不引 JSON 解析：只需要一个字符串，格式坏掉时按没有处理。
-func initCurve(line string) string {
-	at := strings.Index(line, "curve")
+// parseInitConfig 从一行 %%{init: {...}}%% 里取 flowchart 段的配置。
+// 格式坏掉时整段按没有处理（返回零值），不要因为一行配置把整张图弄成灰字。
+func parseInitConfig(line string) (curve string, nodeSep, rankSep float32) {
+	// 从 init: 之后的第一个 { 开始：整行是 %%{init: {...}}%%，直接取第一个 {
+	// 会把 init: 也当成 JSON 键，解析必然失败（这个回归踩过一次）。
+	at := strings.Index(line, "init")
 	if at < 0 {
-		return ""
+		return "", 0, 0
 	}
-	rest := line[at+len("curve"):]
-	colon := strings.Index(rest, ":")
-	if colon < 0 {
-		return ""
+	start := at + strings.Index(line[at:], "{")
+	if start <= at {
+		return "", 0, 0
 	}
-	rest = strings.TrimLeft(rest[colon+1:], " \t")
-	if !strings.HasPrefix(rest, `"`) {
-		return ""
+	// 按括号配对找结尾：%%{init: {...}}%% 的 { 有三层，用 LastIndex(}) 会多取一个
+	// 属于 %%{ 的右括号，JSON 解析必然失败（这个坑踩过一次）。
+	depth, end := 0, -1
+	for i := start; i < len(line); i++ {
+		switch line[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				end = i
+			}
+		}
+		if end >= 0 {
+			break
+		}
 	}
-	rest = rest[1:]
-	if end := strings.Index(rest, `"`); end > 0 {
-		return strings.ToLower(rest[:end])
+	if end <= start {
+		return "", 0, 0
 	}
-	return ""
+	var cfg struct {
+		Flowchart struct {
+			Curve       string  `json:"curve"`
+			NodeSpacing float64 `json:"nodeSpacing"`
+			RankSpacing float64 `json:"rankSpacing"`
+		} `json:"flowchart"`
+	}
+	if err := json.Unmarshal([]byte(line[start:end+1]), &cfg); err != nil {
+		return "", 0, 0
+	}
+	return strings.ToLower(cfg.Flowchart.Curve),
+		float32(cfg.Flowchart.NodeSpacing),
+		float32(cfg.Flowchart.RankSpacing)
 }
 
 // isSteppedCurve 报告这个 curve 值是不是「直角折线」那一类。
@@ -251,8 +280,15 @@ func parseMermaid(src string) *mermaidDiagram {
 		line = strings.TrimSpace(line)
 		// %%{init: {...}}%% 是配置指令，不是注释：只认 curve 一项，其余忽略。
 		if strings.HasPrefix(line, "%%{") {
-			if curve := initCurve(line); curve != "" {
+			curve, nodeSep, rankSep := parseInitConfig(line)
+			if curve != "" {
 				d.edgeCurve = curve
+			}
+			if nodeSep > 0 {
+				d.nodeSep = nodeSep
+			}
+			if rankSep > 0 {
+				d.rankSep = rankSep
 			}
 			continue
 		}
@@ -768,6 +804,13 @@ func layoutFlow(d *mermaidDiagram, canvas *gfx.Canvas, width float32) {
 	layoutFlowManual(d, width)
 }
 
+func max32(a, b float32) float32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
 // layoutFlowDagre 用 goja 跑 dagre（见 dagre.go），拿回中心坐标与边折点。
 func layoutFlowDagre(d *mermaidDiagram, width float32) bool {
 	spec := dagreSpec{
@@ -779,6 +822,13 @@ func layoutFlowDagre(d *mermaidDiagram, width float32) bool {
 	}
 	if d.leftToRight {
 		spec.Rankdir = "LR"
+	}
+	// 作者显式给了间距就照办，只兜一个下限：太小会挤成一团。
+	if d.nodeSep > 0 {
+		spec.Nodesep = float64(max32(d.nodeSep, 10))
+	}
+	if d.rankSep > 0 {
+		spec.Ranksep = float64(max32(d.rankSep, 16))
 	}
 	for i := range d.nodes {
 		spec.Nodes[i] = dagreNodeIn{
