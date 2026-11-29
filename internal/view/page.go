@@ -344,32 +344,41 @@ func (m *Model) envPicker(c ui.C) {
 	if len(m.ui.envs) > 0 {
 		text = "环境 " + label
 	}
-	envButton := ui.Button(c, text).Icon(IconGlobe).Outline().Weight(gfx.WeightRegular).Tooltip("切换环境")
-	if len(m.ui.envs) == 0 {
-		// 没有环境时也留着这个控件：它还是「去建一个」的入口，只把文字置灰。
-		envButton = envButton.Muted()
-	}
-	if envButton.Clicked() {
-		c.After(func() { m.envMenuOpen = !m.envMenuOpen })
-	}
-	if m.envMenuOpen {
-		ui.Menu(c, envButton, &m.envMenuOpen, func(menu *ui.MenuItems) {
-			for _, name := range m.ui.envs {
-				envName := name
-				item := menu.Item(envName)
-				if envName == m.envName {
-					item.Checked(true)
+	// 按钮 + 错误提示同一行：环境加载失败时（比如选了一个 yaml 坏掉的环境）
+	// 之前只把错误存进 m.ui.envErr、界面上什么都不显示，用户点了没反应也不知道为什么。
+	ui.Row(c).Items(ui.Center).Gap(px(6)).Children(func() {
+		envButton := ui.Button(c, text).Icon(IconGlobe).Outline().Weight(gfx.WeightRegular).Tooltip("切换环境")
+		if len(m.ui.envs) == 0 {
+			// 没有环境时也留着这个控件：它还是「去建一个」的入口，只把文字置灰。
+			envButton = envButton.Muted()
+		}
+		if envButton.Clicked() {
+			c.After(func() { m.envMenuOpen = !m.envMenuOpen })
+		}
+		if m.envMenuOpen {
+			ui.Menu(c, envButton, &m.envMenuOpen, func(menu *ui.MenuItems) {
+				for _, name := range m.ui.envs {
+					envName := name
+					item := menu.Item(envName)
+					if envName == m.envName {
+						item.Checked(true)
+					}
+					if item.Clicked() {
+						c.After(func() { m.applyEnv(envName) })
+					}
 				}
-				if item.Clicked() {
-					c.After(func() { m.applyEnv(envName) })
+				menu.Separator()
+				if menu.Item("环境设置…").Icon(IconGear).Clicked() {
+					c.After(func() { m.openEnvEditorFor(m.envName) })
 				}
-			}
-			menu.Separator()
-			if menu.Item("环境设置…").Icon(IconGear).Clicked() {
-				c.After(func() { m.openEnvEditorFor(m.envName) })
-			}
-		})
-	}
+			})
+		}
+		if m.ui.envErr != "" {
+			// Tooltip 不能直接挂 ui.Text（无 identity，重绘时 panic）——只留省略号。
+			ui.Text(c, "环境加载失败："+m.ui.envErr).FontSize(fs(10)).Color(c.Theme().Danger).
+				MaxLines(1).Ellipsis()
+		}
+	})
 }
 
 // sidebar 是左侧集合树：顶部动作 + 搜索 + 树（集合根 / 分组 / 请求 / 文档）。
