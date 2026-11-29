@@ -163,7 +163,9 @@ func (m *Model) respFieldsTab(c ui.C) {
 	m.fieldTable(c, rows, "字段")
 	ui.Row(c).FillWidth().Children(func() {
 		if ui.Button(c, "添加字段").Icon(IconPlus).Ghost().Clicked() {
-			*rows = append(*rows, &fieldRow{required: true})
+			// 与请求体字段表的「添加字段」保持一致：类型默认 string，
+			// 不然新行类型是空字符串，生成示例值时拿不到合适的占位类型。
+			*rows = append(*rows, &fieldRow{typ: "string", required: true})
 			m.markEdited()
 		}
 	})
