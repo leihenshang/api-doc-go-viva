@@ -54,7 +54,10 @@ type mermaidDiagram struct {
 	kind        mermaidKind
 	title       string
 	leftToRight bool
-	note        string // 不支持时的原因（画一行灰字，而不是静默空白）
+	// edgeCurve 取自 %%{init: {"flowchart": {"curve": "..."}}}%%，默认按 mermaid 的 basis
+	// 画平滑曲线；写 linear / step* 时改成直角折线（dagre 给的折点本来就是正交的）。
+	edgeCurve string
+	note      string // 不支持时的原因（画一行灰字，而不是静默空白）
 
 	nodes []mermaidNode
 	edges []mermaidEdge
@@ -208,12 +211,51 @@ type mermaidSegment struct {
 }
 
 // parseMermaid 只认两类图，够验证链路。
+// initCurve 从一行 %%{init: ...}%% 里取 flowchart.curve 的值；没有就返回空。
+// 不引 JSON 解析：只需要一个字符串，格式坏掉时按没有处理。
+func initCurve(line string) string {
+	at := strings.Index(line, "curve")
+	if at < 0 {
+		return ""
+	}
+	rest := line[at+len("curve"):]
+	colon := strings.Index(rest, ":")
+	if colon < 0 {
+		return ""
+	}
+	rest = strings.TrimLeft(rest[colon+1:], " \t")
+	if !strings.HasPrefix(rest, `"`) {
+		return ""
+	}
+	rest = rest[1:]
+	if end := strings.Index(rest, `"`); end > 0 {
+		return strings.ToLower(rest[:end])
+	}
+	return ""
+}
+
+// isSteppedCurve 报告这个 curve 值是不是「直角折线」那一类。
+func isSteppedCurve(curve string) bool {
+	switch curve {
+	case "linear", "step", "stepbefore", "stepafter":
+		return true
+	}
+	return false
+}
+
 func parseMermaid(src string) *mermaidDiagram {
 	d := &mermaidDiagram{kind: mermaidUnsupported}
 	lines := strings.Split(src, "\n")
 	header := ""
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
+		// %%{init: {...}}%% 是配置指令，不是注释：只认 curve 一项，其余忽略。
+		if strings.HasPrefix(line, "%%{") {
+			if curve := initCurve(line); curve != "" {
+				d.edgeCurve = curve
+			}
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "%%") {
 			continue
 		}
@@ -1295,7 +1337,12 @@ func paintFlowRoutes(canvas *gfx.Canvas, d *mermaidDiagram, x, y float32, linkCo
 		pts = snapRouteEnds(d, e.from, e.to, pts, x, y)
 		// dagre 给的 points 是贝塞尔的控制点，直接连折线就是硬邦邦的斜直线；
 		// 过一遍 Catmull-Rom 采成密集点再画，拐角才是圆的（对应 mermaid 的 curve: basis）。
+		// 作者显式写了 curve: linear / step* 时就不再平滑 —— dagre 的折点本身是正交的，
+		// 直连出来就是直角折线，走向比 S 形曲线清楚。
 		smooth := smoothPath(pts)
+		if isSteppedCurve(d.edgeCurve) {
+			smooth = pts
+		}
 		last, prev := smooth[len(smooth)-1], smooth[len(smooth)-2]
 		dx, dy := last[0]-prev[0], last[1]-prev[1]
 		*arrows = append(*arrows, flowArrow{x: last[0], y: last[1], dirX: dx, dirY: dy})

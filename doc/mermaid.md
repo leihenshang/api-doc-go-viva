@@ -442,3 +442,27 @@ mermaid.js 的样式来自 `themeVariables` + CSS 作用在 SVG 上；自绘要�
 - 自绘的字体与 viva 画布不同源，同一篇文档里图内文字与正文会有细微差异，可接受否？
 - 段间距要与 MarkdownView 内部的块间距对齐，得先量出它的实际值（`LineHeight` 起算，可能要试）。
 - 编辑器侧是否给 mermaid 块做语法高亮（`Highlight` 能做，代价是给 `mermaid` 语言写一份规则）。
+
+## 2026-11-29：支持 `curve: linear`（直角折线）
+
+之前渲染器**硬编码**走 `smoothPath`（Catmull-Rom），对应 mermaid 的 `curve: basis`；
+而且 `%%{init: ...}%%` 被当成注释整行跳过 —— 所以作者在源码里写什么曲线配置都不生效。
+
+改动（`internal/view/mermaid.go`）：
+
+- `mermaidDiagram` 加字段 `edgeCurve`
+- `parseMermaid` 遇到 `%%{init:` 时用 `initCurve` 取 `curve` 的值（不引 JSON 解析，格式坏掉按没有处理）
+- 绘制边时：`linear` / `step` / `stepBefore` / `stepAfter` → **直接用 dagre 的折点**
+  （本来就是正交的，直连就是直角折线）；其余仍走 `smoothPath`
+
+效果（netfilter 流程图实测）：菱形分叉与汇合处的 S 形曲线变成直角折线，走向清楚多了。
+写法：
+
+```mermaid
+%%{init: {"flowchart": {"curve": "linear"}}}%%
+flowchart LR
+    ...
+```
+
+**仍未支持**：`nodeSpacing` / `rankSpacing` / `padding` 这些 init 参数（只认 curve 一项），
+节点间距仍按渲染器自己的常量。
