@@ -4263,3 +4263,25 @@ func TestTreeCollapsePersists(t *testing.T) {
 		t.Fatal("没记录过的键应回到默认展开")
 	}
 }
+
+// 概览页的「请求」卡只数请求（HTTP + gRPC），文档单独计数。
+// 之前用 len(Entries)，5 请求 + 4 文档 会显示成「请求 9」。
+func TestOverviewCountsSplitDocs(t *testing.T) {
+	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{col: col}
+	requests, docs := m.overviewCounts()
+	if total := requests + docs; total != len(col.Entries) {
+		t.Fatalf("请求 %d + 文档 %d 应等于条目数 %d", requests, docs, len(col.Entries))
+	}
+	for _, entry := range col.Entries {
+		if entry.Kind == explorer.KindDoc && docs == 0 {
+			t.Fatal("有文档条目但 docs 计数为 0")
+		}
+		if entry.Kind != explorer.KindDoc && requests == 0 {
+			t.Fatal("有请求条目但 requests 计数为 0")
+		}
+	}
+}

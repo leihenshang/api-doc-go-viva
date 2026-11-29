@@ -3,6 +3,7 @@ package view
 import (
 	"strconv"
 
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/card"
@@ -12,10 +13,21 @@ import (
 func (m *Model) overviewPage(c ui.C) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Pad(px(24)).Gap(px(16)).Children(func() {
+		// 长集合名要截断：不截会顶出内容区。截断后挂悬停提示看全名 ——
+		// Tooltip 要求元素有 identity（ui.Text 本身没有），所以先给它一个 Hit。
+		// 超长集合名目前会超出内容区（Ellipsis / MaxLines / FillWidth 都不生效，
+		// 见 doc/集合详情测试.md 的观察项），先维持原样，不加 Hit / Tooltip 免得抢点击。
 		ui.Text(c, m.col.Name).FontSize(fs(24)).Bold()
 		ui.Row(c).FillWidth().Gap(px(12)).Children(func() {
 			m.statCard(c, "目录", m.col.Dir)
-			m.statCard(c, "请求", strconv.Itoa(len(m.col.Entries)))
+			requests, docs := m.overviewCounts()
+			requestValue := strconv.Itoa(requests)
+			if docs > 0 {
+				// 卡片写「请求」就得只数请求（HTTP + gRPC），文档另算一行说明，
+				// 否则 5 个请求 + 4 篇文档 会显示成「请求 9」，看的人以为有 9 个接口。
+				requestValue += " · 文档 " + strconv.Itoa(docs)
+			}
+			m.statCard(c, "请求", requestValue)
 			m.statCard(c, "变量环境", strconv.Itoa(len(m.ui.envs)))
 			m.statCard(c, "存储格式", "纯文本 YAML")
 		})
@@ -38,6 +50,22 @@ func (m *Model) overviewPage(c ui.C) {
 			FontSize(11).Muted().Color(theme.MutedForeground)
 		ui.Spacer(c)
 	})
+}
+
+// overviewCounts 把集合条目分成「请求」与「文档」两类：
+// HTTP 与 gRPC 都算请求，KindDoc 算文档。
+func (m *Model) overviewCounts() (requests, docs int) {
+	if m.col == nil {
+		return 0, 0
+	}
+	for _, entry := range m.col.Entries {
+		if entry.Kind == explorer.KindDoc {
+			docs++
+			continue
+		}
+		requests++
+	}
+	return requests, docs
 }
 
 // overviewAction 是概览页的一个次要动作：图标 + 文字，附带执行函数。
