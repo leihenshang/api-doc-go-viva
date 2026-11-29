@@ -674,8 +674,7 @@ type Model struct {
 	overview    bool // 正在看集合概览（固定的「集合」页）
 	settings    settings.Settings
 	// 树的排序（磁盘顺序 / 名称升降），跟着偏好走。
-	sortMode     string
-	sortMenuOpen bool
+	sortMode string
 
 	// 页签拖拽重排：tabDrag 是这一次手势，tabSlotIDs 记录本帧每个槽位的点击身份
 	// （拖拽回调只给身份，要靠它反查槽位）。
