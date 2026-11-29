@@ -360,20 +360,26 @@ func (m *Model) sidebar(c ui.C) {
 	m.sideC = c
 	ui.Column(c).Fill().Pad(px(6)).Gap(px(6)).Children(func() {
 		ui.Row(c).FillWidth().Gap(px(4)).Items(ui.Center).Children(func() {
-			// 树顶只留这一个 ⋯，并且靠右：打开集合、导入、排序全在里面。
-			// Spacer 放最前，按钮就被推到右边缘（与其它面板的右上角操作位置一致）。
+			// 树顶两个控件，都靠右：+ 打开集合，⋯ 是一个「悬停即展开」的菜单
+			// （导入与排序都在里面）。Spacer 放最前，按钮就被推到右边缘。
 			ui.Spacer(c)
+			if ui.Button(c, "打开集合").Icon(IconPlus).Outline().IconOnly().
+				Tooltip("打开集合").Clicked() {
+				c.After(m.chooseCollection)
+			}
+			// 菜单靠悬停展开，不再需要点击。锚点用 ui.ID 显式指定，
+			// 这样 canvas.Hovered() 才能认出「指针在这个按钮上」。
+			moreID := ui.ID(c)
 			moreBtn := ui.Button(c, "更多").Icon(IconEllipsis).Outline().IconOnly().
-				Tooltip("打开集合 / 导入 cURL、Postman、OpenCollection、集合包、Bruno")
+				Hit(moreID, "更多：导入与排序")
+			if c.Canvas() != nil && c.Canvas().Hovered() == moreID {
+				m.sideMoreOpen = true
+			}
 			if moreBtn.Clicked() {
-				m.sideMoreOpen = !m.sideMoreOpen
+				c.After(func() { m.sideMoreOpen = !m.sideMoreOpen })
 			}
 			if m.sideMoreOpen {
 				ui.Menu(c, moreBtn, &m.sideMoreOpen, func(menu *ui.MenuItems) {
-					if menu.Item("打开集合…").Icon(IconFolderOpen).Clicked() {
-						c.After(m.chooseCollection)
-					}
-					menu.Separator()
 					if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
 						m.openCurlImport("")
 					}
