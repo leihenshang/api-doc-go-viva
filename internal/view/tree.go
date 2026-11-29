@@ -446,11 +446,16 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 	more.Children(func() {
 		ui.Icon(c, IconEllipsis).Size(px(14), px(14)).Color(m.theme.MutedForeground).StateFrom(more)
 	})
-	// 指针压到「⋯」上就展开，不必再点一次。menuOpen 是持久状态，
-	// 指针随后移进菜单时不会因为 hovered 变了而抖掉（treeTooltip 记的旧坑）。
-	if h := c.Canvas(); h != nil && h.Hovered() == moreID && !m.menuOpen {
-		m.menuRoot = root
-		m.menuOpen = true
+	// ⋯ 平时隐形，指针落在这一行或这个按钮上（或者它的菜单开着）才显出来。
+	// 与 entryRow 同一套口径；元素一直声明、只切不透明度，所以不会像「悬停才声明」
+	// 那样指针一移上去就闪。
+	hovered := gfx.ID{}
+	if h := c.Canvas(); h != nil {
+		hovered = h.Hovered()
+	}
+	if !entryMenuVisible(hovered == m.tree.RowID(i), hovered == moreID,
+		m.menuOpen && m.menuRoot == root) {
+		more.Opacity(0)
 	}
 	if more.Clicked() {
 		c.After(func() {
