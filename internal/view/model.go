@@ -702,6 +702,7 @@ type Model struct {
 	// 三个破坏性小操作的就地确认（v0.6.9 的 popconfirm），见 New() 里的初始化。
 	cookieConfirm  *popconfirm.Popconfirm
 	historyConfirm *popconfirm.Popconfirm
+	sideMoreOpen   bool // 集合树顶部「⋯」菜单（导入类动作）
 	auditConfirm   *popconfirm.Popconfirm
 	runCh          chan runner.Result
 	runCancel      context.CancelFunc

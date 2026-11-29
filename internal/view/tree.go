@@ -471,6 +471,47 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 			})
 		}
 		menu.Separator()
+		if menu.Item("运行集合…").Icon(IconSend).Clicked() {
+			c.After(func() {
+				if m.active != root && root >= 0 && root < len(m.roots) {
+					m.activateRoot(root)
+				}
+				m.openRunner()
+			})
+		}
+		if menu.Item("导出 Markdown…").Icon(IconImport).Clicked() {
+			c.After(func() {
+				if m.active != root && root >= 0 && root < len(m.roots) {
+					m.activateRoot(root)
+				}
+				m.openExport("md")
+			})
+		}
+		if menu.Item("导出 HTML…").Icon(IconGlobe).Clicked() {
+			c.After(func() {
+				if m.active != root && root >= 0 && root < len(m.roots) {
+					m.activateRoot(root)
+				}
+				m.openExport("html")
+			})
+		}
+		if menu.Item("导出集合包…").Icon(IconImport).Clicked() {
+			c.After(func() {
+				if m.active != root && root >= 0 && root < len(m.roots) {
+					m.activateRoot(root)
+				}
+				m.exportCollection("bundle")
+			})
+		}
+		if menu.Item("导出 OpenAPI…").Icon(IconGlobe).Clicked() {
+			c.After(func() {
+				if m.active != root && root >= 0 && root < len(m.roots) {
+					m.activateRoot(root)
+				}
+				m.exportCollection("openapi")
+			})
+		}
+		menu.Separator()
 		closeItem := menu.Item("关闭集合")
 		if len(m.roots) <= 1 {
 			closeItem.Disabled(true)

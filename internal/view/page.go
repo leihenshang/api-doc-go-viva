@@ -271,34 +271,8 @@ func (m *Model) collectionPicker(c ui.C) {
 		if menu.Item("打开集合…").Icon(IconFolderOpen).Clicked() {
 			c.After(m.chooseCollection)
 		}
-		if menu.Item("导入 Postman 集合…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openImport(0) })
-		}
-		if menu.Item("导入 OpenCollection 集合…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openImport(1) })
-		}
-		if menu.Item("导入集合包…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openImport(3) })
-		}
-		if menu.Item("导入 Bruno 集合…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openImport(4) })
-		}
-		if menu.Item("运行集合…").Icon(IconSend).Clicked() {
-			c.After(m.openRunner)
-		}
-		menu.Separator()
-		if menu.Item("导出 Markdown…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openExport("md") })
-		}
-		if menu.Item("导出 HTML…").Icon(IconImport).Clicked() {
-			c.After(func() { m.openExport("html") })
-		}
-		if menu.Item("导出集合包…").Icon(IconImport).Clicked() {
-			c.After(func() { m.exportCollection("bundle") })
-		}
-		if menu.Item("导出 OpenAPI…").Icon(IconImport).Clicked() {
-			c.After(func() { m.exportCollection("openapi") })
-		}
+		// 导入类动作移到了集合树顶部的 ⋯ 菜单，运行集合与导出只保留在
+		// 集合根的「更多」菜单和概览页 —— 这里只剩集合本身的开关。
 		closeItem := menu.Item("关闭当前集合")
 		if len(m.roots) <= 1 {
 			closeItem.Disabled(true)
@@ -390,14 +364,32 @@ func (m *Model) sidebar(c ui.C) {
 				c.After(m.chooseCollection)
 			}
 			ui.Spacer(c)
-			if ui.Button(c, "新建请求").Icon(IconPlus).Outline().IconOnly().Tooltip("新建请求").Clicked() {
-				m.openNewRequest()
+			// 新建请求 / 新建文档在集合根的「更多」菜单与概览页都有入口，这里不再放图标；
+			// 各种「导入」也统一收进这个 ⋯ 菜单，顶部只留三个控件。
+			moreBtn := ui.Button(c, "更多").Icon(IconEllipsis).Outline().IconOnly().
+				Tooltip("导入 cURL / Postman / OpenCollection / 集合包 / Bruno")
+			if moreBtn.Clicked() {
+				m.sideMoreOpen = !m.sideMoreOpen
 			}
-			if ui.Button(c, "新建文档").Icon(IconFilePlus).Outline().IconOnly().Tooltip("新建文档").Clicked() {
-				c.After(m.createDoc)
-			}
-			if ui.Button(c, "导入 cURL").Icon(IconImport).Outline().IconOnly().Tooltip("导入 cURL").Clicked() {
-				m.openCurlImport("")
+			if m.sideMoreOpen {
+				ui.Menu(c, moreBtn, &m.sideMoreOpen, func(menu *ui.MenuItems) {
+					if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
+						m.openCurlImport("")
+					}
+					menu.Separator()
+					if menu.Item("导入 Postman 集合…").Icon(IconImport).Clicked() {
+						c.After(func() { m.openImport(0) })
+					}
+					if menu.Item("导入 OpenCollection 集合…").Icon(IconImport).Clicked() {
+						c.After(func() { m.openImport(1) })
+					}
+					if menu.Item("导入集合包…").Icon(IconImport).Clicked() {
+						c.After(func() { m.openImport(3) })
+					}
+					if menu.Item("导入 Bruno 集合…").Icon(IconImport).Clicked() {
+						c.After(func() { m.openImport(4) })
+					}
+				})
 			}
 			sortBtn := ui.Button(c, "排序").Icon(IconSort).Outline().IconOnly().
 				Tooltip("排序：" + sortLabel(m.sortMode))

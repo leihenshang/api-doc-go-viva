@@ -4211,18 +4211,19 @@ func TestMCPOriginsField(t *testing.T) {
 func TestOverviewVisibleCount(t *testing.T) {
 	measure := func(overviewAction) float32 { return 100 }
 	const gap float32 = 8
-	// 六个都放得下：6*100 + 5*8 = 640
-	if got := overviewVisibleCount(700, gap, measure); got != len(overviewActions) {
-		t.Fatalf("700 宽应放下全部 %d 个，实际 %d", len(overviewActions), got)
+	// 按钮个数会随功能变化：按当前 len(overviewActions) 算「刚好放下」的宽度，
+	// 免得每加一个动作就得回来改死数字。
+	all := len(overviewActions)
+	exact := float32(all)*100 + float32(all-1)*gap
+	if got := overviewVisibleCount(exact+60, gap, measure); got != all {
+		t.Fatalf("%.0f 宽应放下全部 %d 个，实际 %d", exact+60, all, got)
 	}
-	// 刚够放全部：640
-	if got := overviewVisibleCount(640, gap, measure); got != len(overviewActions) {
-		t.Fatalf("640 宽应放下全部，实际 %d", got)
+	if got := overviewVisibleCount(exact, gap, measure); got != all {
+		t.Fatalf("%.0f 宽（刚好）应放下全部 %d 个，实际 %d", exact, all, got)
 	}
-	// 差一点：639 → 要么少一个并给「⋯」留位置
-	// 5 个 +「⋯」= 5*100 + 4*8 + 108 = 640（正好等于 639 之上），所以 5 个也放不下 → 4 个
-	if got := overviewVisibleCount(639, gap, measure); got >= len(overviewActions) {
-		t.Fatalf("639 宽不该放下全部，实际 %d", got)
+	// 差一点：要么少放一个并给「⋯」留位置
+	if got := overviewVisibleCount(exact-1, gap, measure); got >= all {
+		t.Fatalf("%.0f 宽不该放下全部，实际 %d", exact-1, got)
 	}
 	// 很窄：只剩「新建请求」的空间
 	if got := overviewVisibleCount(50, gap, measure); got != 0 {

@@ -83,6 +83,10 @@ var overviewActions = []overviewAction{
 	{"设置", IconGear, func(m *Model, c ui.C) { m.openSettings() }},
 	{"导出 Markdown", IconImport, func(m *Model, c ui.C) { c.After(func() { m.openExport("md") }) }},
 	{"导出 HTML", IconGlobe, func(m *Model, c ui.C) { c.After(func() { m.openExport("html") }) }},
+	// 放末尾：行内放不下会被收进「⋯ 更多动作」，不会把前面的按钮挤出边界。
+	{"运行集合", IconSend, func(m *Model, c ui.C) { c.After(m.openRunner) }},
+	{"导出集合包", IconImport, func(m *Model, c ui.C) { c.After(func() { m.exportCollection("bundle") }) }},
+	{"导出 OpenAPI", IconGlobe, func(m *Model, c ui.C) { c.After(func() { m.exportCollection("openapi") }) }},
 }
 
 // overviewVisibleCount 返回行内放得下几个次要动作（放不下时给「⋯」留位置）。
@@ -131,7 +135,9 @@ func (m *Model) overviewActions(c ui.C) {
 	gap := px(8)
 	// 可用宽度直接算出来：概览页两边的 Pad(24) +「新建请求」占的那一段。
 	// 不用 c.AtLeast —— 它读的是上一帧布局，静态页面不重绘时会一直停在初始的「放不下」。
-	avail := m.paneWidth(c) - 2*px(24) - measure(overviewAction{label: "新建请求"}) - gap
+	// 末尾再减 4：measure 是按「图标 36 + 内距 16 + 间隔 8 + 文本宽」估的，
+	// 与真实绘制有 1~2px 误差，不扣这点余量时最后一颗按钮会压到右边界外。
+	avail := m.paneWidth(c) - 2*px(24) - measure(overviewAction{label: "新建请求"}) - gap - px(4)
 	shown := overviewVisibleCount(avail, gap, measure)
 	for i := 0; i < shown; i++ {
 		action := overviewActions[i]
