@@ -459,6 +459,9 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 	}
 	if more.Clicked() {
 		c.After(func() {
+			// 集合菜单与请求行菜单共用 m.menuOpen：打开一个必须先清掉另一个，
+			// 否则集合菜单开着时，残留的 menuEntry 会让请求行的菜单也画出来（叠加）。
+			m.menuEntry = ""
 			m.menuRoot = root
 			m.menuOpen = true
 		})
@@ -573,6 +576,8 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	})
 	if more.Clicked() {
 		c.After(func() {
+			// 反向互斥：请求行菜单打开时把集合菜单的 root 标记清掉。
+			m.menuRoot = -1
 			m.menuEntry = entry.File
 			m.menuOpen = true
 		})
