@@ -62,6 +62,9 @@ type Settings struct {
 	UIScale int `json:"uiScale,omitempty"`
 	// Envs 记住每个集合根上次选中的环境名（键是集合目录的绝对路径）。
 	Envs map[string]string `json:"envs,omitempty"`
+	// CollapsedFolders 记住被收起的分组，键是树的 dir:根|子目录。
+	// 只存「例外」：没记录的按默认展开，所以新建分组不会被旧记录意外收起。
+	CollapsedFolders map[string]bool `json:"collapsedFolders,omitempty"`
 	// LastCollection 是上次打开的集合目录（启动时没给 -collection 就用它）。
 	LastCollection string `json:"lastCollection,omitempty"`
 	// LastCollections 是上次同时打开的全部集合根（按打开顺序）；启动时逐个恢复。

@@ -4232,3 +4232,34 @@ func TestOverviewVisibleCount(t *testing.T) {
 		t.Fatalf("0 宽应返回 0，实际 %d", got)
 	}
 }
+
+// 树的分组展开状态要落到 settings：重启后用户整理的视图不能丢。
+func TestTreeCollapsePersists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+
+	key := "dir:/tmp/x|分组01"
+	saved := settings.Default()
+	saved.CollapsedFolders = map[string]bool{key: true}
+	if err := settings.Save(saved); err != nil {
+		t.Fatalf("保存失败：%v", err)
+	}
+	loaded := settings.Load()
+	if !loaded.CollapsedFolders[key] {
+		t.Fatal("收起状态没落盘")
+	}
+
+	// 启动时的回放：把「收起」记进 expanded（只回放例外，其余默认展开）
+	m := &Model{settings: loaded, expanded: map[string]bool{}}
+	for k, collapsed := range loaded.CollapsedFolders {
+		if collapsed {
+			m.expanded[k] = false
+		}
+	}
+	if m.treeExpanded(key, true) {
+		t.Fatal("记录为收起的键，重启后应仍是收起")
+	}
+	if !m.treeExpanded("dir:/tmp/x|没记录过分组", true) {
+		t.Fatal("没记录过的键应回到默认展开")
+	}
+}

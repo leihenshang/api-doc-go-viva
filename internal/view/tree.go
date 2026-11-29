@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
+	"github.com/leihenshang/api-doc-go-viva/internal/settings"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -244,7 +245,18 @@ func (m *Model) toggleRow(i int) {
 	if !row.branch {
 		return
 	}
-	m.expanded[row.key] = !row.expanded
+	next := !row.expanded
+	m.expanded[row.key] = next
+	// 收起状态落盘：重启后树保持原样（之前只在内存里，重开就全展开了）。
+	if next {
+		delete(m.settings.CollapsedFolders, row.key)
+	} else {
+		if m.settings.CollapsedFolders == nil {
+			m.settings.CollapsedFolders = map[string]bool{}
+		}
+		m.settings.CollapsedFolders[row.key] = true
+	}
+	_ = settings.Save(m.settings)
 	m.treeDirty = true
 	m.syncTree()
 }

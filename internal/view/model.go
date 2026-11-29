@@ -826,6 +826,12 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 	m.overview = true
 	m.menuRoot = -1
 	m.expanded = map[string]bool{}
+	// 上次关掉应用时收起的分组，这次仍然收起（只回放「例外」，其余默认展开）。
+	for key, collapsed := range m.settings.CollapsedFolders {
+		if collapsed {
+			m.expanded[key] = false
+		}
+	}
 	m.tree.Node = m.treeNode
 	m.tree.Label = m.treeLabel
 	m.tree.Key = m.treeKey
