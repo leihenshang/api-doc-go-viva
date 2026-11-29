@@ -122,6 +122,8 @@ func Do(ctx context.Context, plan Plan) Outcome {
 	if resp.Request != nil {
 		noteURL(resp.Request.URL)
 	}
+	// 先记下这次响应的 Set-Cookie（过期时间只能从这里拿），再落盘。
+	recordSetCookies(resp.Request.URL, resp.Cookies())
 	// 这次请求可能种下 / 更新了 cookie：落盘一次（没开落盘时是空操作）。
 	persist()
 

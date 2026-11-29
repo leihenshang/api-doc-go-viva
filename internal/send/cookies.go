@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // jar 是进程内共享的 Cookie Jar：单条发送、集合运行器、Mock 联调都走同一份，
@@ -31,6 +32,10 @@ type storedCookie struct {
 	URL   string `json:"url"`
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// Expires 是过期时间的 Unix 秒；0 表示会话 cookie。
+	// 少了它，重启后所有 cookie 都会变成「永不过期的会话 cookie」——
+	// Max-Age=2 的短期令牌重启一次就复活了。
+	Expires int64 `json:"expires,omitempty"`
 }
 
 // storedFile 是 cookies.json 的结构。
@@ -117,6 +122,52 @@ func ClearCookies() {
 	persist()
 }
 
+// 过期表：host -> name -> Unix 秒。标准库的 cookiejar 不对外暴露 Expires，
+// 只能从响应头里的 Set-Cookie（Max-Age / Expires）自己记一份，落盘时才写得出来。
+var (
+	expiryMu sync.Mutex
+	expiries = map[string]int64{}
+)
+
+func expiryKey(host, name string) string { return host + "\x00" + name }
+
+func expiryOf(host, name string) int64 {
+	expiryMu.Lock()
+	defer expiryMu.Unlock()
+	return expiries[expiryKey(host, name)]
+}
+
+func noteExpiry(host, name string, unix int64) {
+	expiryMu.Lock()
+	defer expiryMu.Unlock()
+	if unix <= 0 {
+		delete(expiries, expiryKey(host, name))
+		return
+	}
+	expiries[expiryKey(host, name)] = unix
+}
+
+// recordSetCookies 从一次响应的 Set-Cookie 里更新过期表。
+func recordSetCookies(u *neturl.URL, cookies []*http.Cookie) {
+	if u == nil {
+		return
+	}
+	host := u.Scheme + "://" + u.Host
+	now := time.Now()
+	for _, c := range cookies {
+		switch {
+		case c.MaxAge < 0:
+			noteExpiry(host, c.Name, 0)
+		case c.MaxAge > 0:
+			noteExpiry(host, c.Name, now.Add(time.Duration(c.MaxAge)*time.Second).Unix())
+		case !c.Expires.IsZero():
+			noteExpiry(host, c.Name, c.Expires.Unix())
+		default:
+			noteExpiry(host, c.Name, 0) // 会话 cookie
+		}
+	}
+}
+
 // useJar 把共享 jar 挂到客户端上：没有 jar（理论上不会）就保持无状态。
 func useJar(client *http.Client) *http.Client {
 	if client != nil && jar != nil {
@@ -149,10 +200,15 @@ func Open(dir string) error {
 		if err != nil || jar == nil {
 			continue
 		}
+		cookie := &http.Cookie{Name: item.Name, Value: item.Value, Path: "/"}
+		if item.Expires > 0 {
+			if !time.Unix(item.Expires, 0).After(time.Now()) {
+				continue // 已经过期，不恢复（否则关机期间过去的 cookie 会复活）
+			}
+			noteExpiry(item.URL, item.Name, item.Expires)
+		}
 		noteURL(parsed)
-		jar.SetCookies(parsed, []*http.Cookie{{
-			Name: item.Name, Value: item.Value, Path: "/",
-		}})
+		jar.SetCookies(parsed, []*http.Cookie{cookie})
 	}
 	return nil
 }
@@ -187,7 +243,13 @@ func persist() {
 			continue
 		}
 		for _, cookie := range jar.Cookies(parsed) {
-			file.Cookies = append(file.Cookies, storedCookie{URL: host, Name: cookie.Name, Value: cookie.Value})
+			item := storedCookie{URL: host, Name: cookie.Name, Value: cookie.Value}
+			// 标准库的 jar.Cookies() 不返回 Expires（内部只在过滤时用），
+			// 所以过期时间靠自己从 Set-Cookie 响应头记下来的那份表。
+			if expires := expiryOf(host, cookie.Name); expires > 0 {
+				item.Expires = expires
+			}
+			file.Cookies = append(file.Cookies, item)
 		}
 	}
 	sort.Slice(file.Cookies, func(i, j int) bool {

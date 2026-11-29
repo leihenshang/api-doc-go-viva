@@ -2,12 +2,14 @@ package send
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leihenshang/api-doc-go-share/collection"
 )
@@ -166,5 +168,58 @@ func TestCookiesPersistAcrossRestart(t *testing.T) {
 	data, _ = os.ReadFile(filepath.Join(dir, "cookies.json"))
 	if !strings.Contains(string(data), `"sid"`) {
 		t.Fatalf("关掉落盘后不该再写文件：%s", data)
+	}
+}
+
+// 过期时间要一起落盘：否则重启后 Max-Age 很短的令牌会变成「永不过期」复活。
+func TestCookieExpiryPersistsAndExpiredDropped(t *testing.T) {
+	dir := t.TempDir()
+	ClearCookies()
+	t.Cleanup(func() { ClearCookies(); Close() })
+	if err := Open(dir); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 一条 1 小时后过期，一条会话 cookie
+		http.SetCookie(w, &http.Cookie{Name: "short", Value: "s", Path: "/", Expires: time.Now().Add(time.Hour)})
+		http.SetCookie(w, &http.Cookie{Name: "sess", Value: "v", Path: "/"})
+	}))
+	defer srv.Close()
+	Do(context.Background(), Plan{File: &collection.RequestFile{
+		Info: collection.FileInfo{Name: "x", Type: "http"},
+		HTTP: collection.HTTPBlock{Method: "GET", URL: srv.URL + "/"},
+	}})
+
+	raw, err := os.ReadFile(filepath.Join(dir, "cookies.json"))
+	if err != nil {
+		t.Fatalf("cookies.json: %v", err)
+	}
+	if !strings.Contains(string(raw), `"expires"`) {
+		t.Fatalf("过期时间没落盘：%s", raw)
+	}
+
+	// 把那个过期时间改到过去，模拟「关机期间过期了」
+	var file storedFile
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("解析 cookies.json: %v", err)
+	}
+	for i := range file.Cookies {
+		if file.Cookies[i].Name == "short" {
+			file.Cookies[i].Expires = time.Now().Add(-time.Minute).Unix()
+		}
+	}
+	data, _ := json.Marshal(file)
+	if err := os.WriteFile(filepath.Join(dir, "cookies.json"), data, 0o600); err != nil {
+		t.Fatalf("写回: %v", err)
+	}
+
+	resetJar()
+	if err := Open(dir); err != nil {
+		t.Fatalf("重启 Open: %v", err)
+	}
+	restored := Cookies()
+	if len(restored) != 1 || restored[0].Name != "sess" {
+		t.Fatalf("重启后应只剩会话 cookie，实际 %+v", restored)
 	}
 }
