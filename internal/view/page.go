@@ -360,19 +360,20 @@ func (m *Model) sidebar(c ui.C) {
 	m.sideC = c
 	ui.Column(c).Fill().Pad(px(6)).Gap(px(6)).Children(func() {
 		ui.Row(c).FillWidth().Gap(px(4)).Items(ui.Center).Children(func() {
-			if ui.Button(c, "打开集合").Icon(IconFolderOpen).Outline().IconOnly().Tooltip("打开集合").Clicked() {
-				c.After(m.chooseCollection)
-			}
+			// 树顶只留这一个 ⋯，并且靠右：打开集合、导入、排序全在里面。
+			// Spacer 放最前，按钮就被推到右边缘（与其它面板的右上角操作位置一致）。
 			ui.Spacer(c)
-			// 新建请求 / 新建文档在集合根的「更多」菜单与概览页都有入口，这里不再放图标；
-			// 各种「导入」也统一收进这个 ⋯ 菜单，顶部只留三个控件。
 			moreBtn := ui.Button(c, "更多").Icon(IconEllipsis).Outline().IconOnly().
-				Tooltip("导入 cURL / Postman / OpenCollection / 集合包 / Bruno")
+				Tooltip("打开集合 / 导入 cURL、Postman、OpenCollection、集合包、Bruno")
 			if moreBtn.Clicked() {
 				m.sideMoreOpen = !m.sideMoreOpen
 			}
 			if m.sideMoreOpen {
 				ui.Menu(c, moreBtn, &m.sideMoreOpen, func(menu *ui.MenuItems) {
+					if menu.Item("打开集合…").Icon(IconFolderOpen).Clicked() {
+						c.After(m.chooseCollection)
+					}
+					menu.Separator()
 					if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
 						m.openCurlImport("")
 					}
@@ -389,16 +390,9 @@ func (m *Model) sidebar(c ui.C) {
 					if menu.Item("导入 Bruno 集合…").Icon(IconImport).Clicked() {
 						c.After(func() { m.openImport(4) })
 					}
-				})
-			}
-			sortBtn := ui.Button(c, "排序").Icon(IconSort).Outline().IconOnly().
-				Tooltip("排序：" + sortLabel(m.sortMode))
-			if sortBtn.Clicked() {
-				m.sortMenuOpen = !m.sortMenuOpen
-			}
-			if m.sortMenuOpen {
-				ui.Menu(c, sortBtn, &m.sortMenuOpen, func(menu *ui.MenuItems) {
-					menu.Label("排序")
+					menu.Separator()
+					// 排序也在同一个菜单里：树顶只留一个 ⋯，否则窄栏时两个图标要抢位置。
+					menu.Label("排序（当前：" + sortLabel(m.sortMode) + "）")
 					for _, item := range []struct{ mode, label string }{
 						{"", "磁盘顺序"},
 						{"name-asc", "名称 A→Z"},
