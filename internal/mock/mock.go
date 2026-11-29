@@ -13,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -203,16 +204,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 同一路径换了方法：405 比 404 更有用。
+	// Allow 要列出**这条路径上的全部方法**：之前遍历 map 命中第一个就返回，
+	// 同一路径既有 GET 又有 POST 时只列一个，而且顺序随 map 随机，客户端没法依赖。
 	s.mu.RLock()
+	var allowed []string
 	for existing := range s.bodies {
 		if strings.HasSuffix(existing, " "+path) {
-			s.mu.RUnlock()
-			w.Header().Set("Allow", strings.TrimSuffix(existing, " "+path))
-			http.Error(w, "method not allowed（桩只接受 "+strings.TrimSuffix(existing, " "+path)+"）", http.StatusMethodNotAllowed)
-			return
+			allowed = append(allowed, strings.TrimSuffix(existing, " "+path))
 		}
 	}
 	s.mu.RUnlock()
+	if len(allowed) > 0 {
+		sort.Strings(allowed)
+		allow := strings.Join(allowed, ", ")
+		w.Header().Set("Allow", allow)
+		http.Error(w, "method not allowed（这条路径的桩只接受 "+allow+"）", http.StatusMethodNotAllowed)
+		return
+	}
 	http.Error(w, "no mock for "+key+"（GET /__mock/routes 看全部）", http.StatusNotFound)
 }
 

@@ -312,3 +312,38 @@ func TestReloadPicksUpNewRequests(t *testing.T) {
 		t.Fatalf("Reload 后应有三条：%+v", server.Routes())
 	}
 }
+
+// 同一路径上有多个方法的桩时，405 的 Allow 要列全（且有序）。
+// 之前遍历 map 命中第一个就返回，只有一个方法还会随 map 顺序变化。
+func TestMockAllowListsEveryMethod(t *testing.T) {
+	dir := writeCollection(t)
+	// 给 /api/users/1 再加一个 DELETE 桩
+	extra := filepath.Join(dir, "删除.yml")
+	if err := os.WriteFile(extra, []byte(`info:
+  name: 删除用户
+  type: http
+  seq: 9
+http:
+  method: DELETE
+  url: http://example.invalid/api/users/1
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server, err := Start("127.0.0.1:0", []string{dir}, nil)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = server.Close() }()
+
+	resp, err := http.Post("http://"+server.Addr()+"/api/users/1", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("状态码 = %d，应是 405", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Allow"); got != "DELETE, GET" {
+		t.Fatalf("Allow = %q，应列出全部方法且有序（DELETE, GET）", got)
+	}
+}
