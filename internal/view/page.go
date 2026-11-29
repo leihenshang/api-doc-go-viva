@@ -367,14 +367,8 @@ func (m *Model) sidebar(c ui.C) {
 				Tooltip("打开集合").Clicked() {
 				c.After(m.chooseCollection)
 			}
-			// 菜单靠悬停展开，不再需要点击。锚点用 ui.ID 显式指定，
-			// 这样 canvas.Hovered() 才能认出「指针在这个按钮上」。
-			moreID := ui.ID(c)
 			moreBtn := ui.Button(c, "更多").Icon(IconEllipsis).Outline().IconOnly().
-				Hit(moreID, "更多：导入与排序")
-			if c.Canvas() != nil && c.Canvas().Hovered() == moreID {
-				m.sideMoreOpen = true
-			}
+				Tooltip("导入 cURL、Postman、OpenCollection、集合包、Bruno 与排序")
 			if moreBtn.Clicked() {
 				c.After(func() { m.sideMoreOpen = !m.sideMoreOpen })
 			}

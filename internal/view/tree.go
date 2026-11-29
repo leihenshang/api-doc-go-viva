@@ -437,7 +437,21 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 	root := row.root
 	m.treeTooltip(c, ui.Text(c, row.name).FontSize(fs(13)).Bold().Ellipsis().LabelFor(m.tree.RowID(i)), row)
 	ui.Spacer(c)
-	more := ui.Button(c, "更多 "+row.name).Icon(IconEllipsis).IconOnly().Ghost()
+	// 这里不用 ui.Button：Button 内部会自己取 ID，外部拿 ui.ID(c) 对不上，
+	// canvas.Hovered() 就认不出指针在它上面。照 entryRow 的做法自绘一个 Hit 行。
+	moreID := ui.ID(c)
+	more := ui.Row(c).Size(px(22), px(22)).Shrink(0).Center().Radius(px(4)).
+		Hover(ui.Look{}.Background(m.pal.hover)).
+		Hit(moreID, "更多 "+row.name)
+	more.Children(func() {
+		ui.Icon(c, IconEllipsis).Size(px(14), px(14)).Color(m.theme.MutedForeground).StateFrom(more)
+	})
+	// 指针压到「⋯」上就展开，不必再点一次。menuOpen 是持久状态，
+	// 指针随后移进菜单时不会因为 hovered 变了而抖掉（treeTooltip 记的旧坑）。
+	if h := c.Canvas(); h != nil && h.Hovered() == moreID && !m.menuOpen {
+		m.menuRoot = root
+		m.menuOpen = true
+	}
 	if more.Clicked() {
 		c.After(func() {
 			m.menuRoot = root
