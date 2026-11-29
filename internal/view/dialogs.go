@@ -531,7 +531,9 @@ func (m *Model) cookieDialog(c ui.C) {
 // 记录只在本机（history.jsonl），不写进集合。
 func (m *Model) historyDialog(c ui.C) {
 	ui.Modal(c, &m.ui.historyOpen, "请求历史", ui.ModalSpec{Width: px(760), Height: px(500)}, func() {
-		ui.Column(c).FillWidth().Height(px(400)).Gap(px(6)).Children(func() {
+		// Grow(1) 而不是固定 400 高：固定高会顶到 footer 上，「关闭」按钮正好压在
+		// 列表最后一行（用户看到的就是按钮遮住历史列表）。
+		ui.Column(c).FillWidth().Grow(1).Gap(px(6)).Children(func() {
 			// 与 Cookie 弹窗同一个理由：「清空历史」放行首，popconfirm 的气泡才不越界。
 			ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
 				clearHistory := ui.Button(c, "清空历史").Icon(IconTrash).Outline()
