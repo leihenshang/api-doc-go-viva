@@ -248,6 +248,10 @@ var settingsSections = []string{"外观", "网络与安全", "本地数据", "�
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
 var formLabelWidth float32 = 90
 
+// historyVisibleMax 是历史面板一次最多铺多少条：每行六七个元素，
+// 300 条全渲染会明显拖慢打开速度，剩下的引导用户用搜索。
+const historyVisibleMax = 100
+
 // scrollbarGutter 是带框架滚动条的滚动区给内容留的右侧空隙。
 //
 // viva 的 Scrollbars() 是覆盖式的（base.ScrollAreaBarSize = 10）：条子画在滚动区
@@ -547,63 +551,81 @@ func (m *Model) historyDialog(c ui.C) {
 				ui.Text(c, "记录只在本机（history.jsonl），不写进集合。").FontSize(11).Muted().Grow(1)
 			})
 			ui.TextField(c, &m.ui.historyQuery, "搜索历史", "按地址或请求名过滤…").FillWidth()
-			needle := strings.ToLower(strings.TrimSpace(m.ui.historyQuery))
-			shown := 0
-			for _, record := range m.ui.historyRows {
-				if needle != "" && !strings.Contains(strings.ToLower(record.URL+" "+record.Name), needle) {
-					continue
-				}
-				shown++
-				item := record
-				status := "—"
-				if item.Status > 0 {
-					status = strconv.Itoa(item.Status)
-				}
-				meta := formatDuration(item.Duration)
-				if item.Size > 0 {
-					meta += " · " + humanBytes(item.Size)
-				}
-				row := ui.Row(c).FillWidth().PadX(px(8)).PadY(px(4)).Gap(px(8)).Items(ui.Center).
-					Radius(c.Theme().Metrics.RadiusControl).
-					Hover(ui.Look{}.Background(c.Theme().Hover)).
-					Hit(ui.ID(c), "历史 "+item.URL).
-					Tooltip("点这一行回到那条请求（不在当前集合时复制地址）")
-				row.Children(func() {
-					ui.Text(c, item.Time.Format("01-02 15:04")).FontSize(fs(10)).Mono().Muted().Width(px(76))
-					ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(48)).
-						Color(methodTint(item.Method, m.isLight()))
-					tint := c.Theme().Success
-					if item.Err != "" || item.Status >= 400 {
-						tint = c.Theme().Danger
-					}
-					ui.Text(c, status).FontSize(fs(10)).Mono().Color(tint).Width(px(34))
-					ui.Text(c, item.URL).FontSize(fs(11)).Grow(1).Ellipsis()
-					ui.Text(c, meta).FontSize(fs(10)).Mono().Muted().Width(px(100))
-					if ui.Button(c, "详情").Ghost().XSmall().
-						Tooltip("看当时的请求头 / 参数 / 正文").Clicked() {
-						c.After(func() {
-							if m.ui.historyDetail == item.Time {
-								m.ui.historyDetail = time.Time{}
-							} else {
-								m.ui.historyDetail = item.Time
+			// 列表放进定高滚动区：历史最多 300 条，之前直接堆在 400 高的 Column 里，
+			// 一多就溢出面板、下面的条目根本看不到。滚动条右边的空隙也要留出来，
+			// 否则它压在「详情」按钮上。
+			ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+				ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(6)).Children(func() {
+					needle := strings.ToLower(strings.TrimSpace(m.ui.historyQuery))
+					shown := 0
+					skipped := 0
+					for _, record := range m.ui.historyRows {
+						if needle != "" && !strings.Contains(strings.ToLower(record.URL+" "+record.Name), needle) {
+							continue
+						}
+						// 每行有六七个元素，300 条全铺出来既卡又没必要：先给前 100 条，
+						// 剩下的提示用搜索缩小范围。
+						if shown >= historyVisibleMax {
+							skipped++
+							continue
+						}
+						shown++
+						item := record
+						status := "—"
+						if item.Status > 0 {
+							status = strconv.Itoa(item.Status)
+						}
+						meta := formatDuration(item.Duration)
+						if item.Size > 0 {
+							meta += " · " + humanBytes(item.Size)
+						}
+						row := ui.Row(c).FillWidth().PadX(px(8)).PadY(px(4)).Gap(px(8)).Items(ui.Center).
+							Radius(c.Theme().Metrics.RadiusControl).
+							Hover(ui.Look{}.Background(c.Theme().Hover)).
+							Hit(ui.ID(c), "历史 "+item.URL).
+							Tooltip("点这一行回到那条请求（不在当前集合时复制地址）")
+						row.Children(func() {
+							ui.Text(c, item.Time.Format("01-02 15:04")).FontSize(fs(10)).Mono().Muted().Width(px(76))
+							ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(48)).
+								Color(methodTint(item.Method, m.isLight()))
+							tint := c.Theme().Success
+							if item.Err != "" || item.Status >= 400 {
+								tint = c.Theme().Danger
 							}
-							m.invalidator.Invalidate()
+							ui.Text(c, status).FontSize(fs(10)).Mono().Color(tint).Width(px(34))
+							ui.Text(c, item.URL).FontSize(fs(11)).Grow(1).Ellipsis()
+							ui.Text(c, meta).FontSize(fs(10)).Mono().Muted().Width(px(100))
+							if ui.Button(c, "详情").Ghost().XSmall().
+								Tooltip("看当时的请求头 / 参数 / 正文").Clicked() {
+								c.After(func() {
+									if m.ui.historyDetail == item.Time {
+										m.ui.historyDetail = time.Time{}
+									} else {
+										m.ui.historyDetail = item.Time
+									}
+									m.invalidator.Invalidate()
+								})
+							}
 						})
+						if row.Clicked() {
+							c.After(func() { m.reopenHistory(item) })
+						}
+						if m.ui.historyDetail.Equal(item.Time) {
+							m.historyDetailCard(c, item)
+						}
+					}
+					if shown == 0 {
+						ui.Text(c, "还没有记录：发送一次请求就会记在这里。").FontSize(fs(11)).Muted()
+					}
+					if skipped > 0 {
+						ui.Text(c, "还有 "+strconv.Itoa(skipped)+" 条没显示，用上面的搜索缩小范围。").
+							FontSize(fs(11)).Muted()
+					}
+					if m.ui.historyNote != "" {
+						ui.Text(c, m.ui.historyNote).FontSize(fs(11)).Muted()
 					}
 				})
-				if row.Clicked() {
-					c.After(func() { m.reopenHistory(item) })
-				}
-				if m.ui.historyDetail.Equal(item.Time) {
-					m.historyDetailCard(c, item)
-				}
-			}
-			if shown == 0 {
-				ui.Text(c, "还没有记录：发送一次请求就会记在这里。").FontSize(fs(11)).Muted()
-			}
-			if m.ui.historyNote != "" {
-				ui.Text(c, m.ui.historyNote).FontSize(fs(11)).Muted()
-			}
+			})
 		})
 	}, func() {
 		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
