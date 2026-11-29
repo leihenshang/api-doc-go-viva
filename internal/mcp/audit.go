@@ -181,15 +181,44 @@ var sensitiveKeys = []string{"token", "password", "secret", "authorization", "ap
 //  2. 入参里出现 `"name":"token"` 这种「变量名本身敏感」时，连它的 `"value"` 一起打码
 //     （set_env_var 的入参就是 name + value 两个字段）。
 func maskArgSecrets(text string) string {
-	lower := strings.ToLower(text)
-	for _, key := range sensitiveKeys {
-		if strings.Contains(lower, `"name":"`+key+`"`) {
-			text = maskField(text, "value")
-			lower = strings.ToLower(text)
-			break
-		}
+	// 变量名「包含」敏感词就算敏感：之前是精确等于，api_token / user_password
+	// 这类最常见的命名全都漏掉了（set_env_var 的值明文落了盘）。
+	if isSensitiveWord(argString(text, "name")) {
+		text = maskField(text, "value")
 	}
 	return maskFields(text)
+}
+
+// argString 取入参 JSON 里某个键的字符串值（不解析整个结构，够用就行）。
+func argString(text, key string) string {
+	needle := `"` + key + `":"`
+	at := strings.Index(strings.ToLower(text), needle)
+	if at < 0 {
+		return ""
+	}
+	start := at + len(needle)
+	end := strings.IndexByte(text[start:], '"')
+	if end < 0 {
+		return ""
+	}
+	return text[start : start+end]
+}
+
+// isSensitiveWord 判断一个名字里是否含敏感词（大小写不敏感）。
+func isSensitiveWord(name string) bool {
+	// 匹配前先把 - 和 _ 去掉：X-API-KEY 与 api_key 说的是同一件事。
+	norm := strings.ToLower(name)
+	if norm == "" {
+		return false
+	}
+	norm = strings.NewReplacer("-", "", "_", "").Replace(norm)
+	for _, key := range sensitiveKeys {
+		flat := strings.NewReplacer("-", "", "_", "").Replace(key)
+		if strings.Contains(norm, flat) {
+			return true
+		}
+	}
+	return false
 }
 
 // maskFields 逐个敏感键名打码。

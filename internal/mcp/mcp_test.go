@@ -235,6 +235,17 @@ func TestAuditMasksSecrets(t *testing.T) {
 	if !strings.Contains(string(raw), "••••") {
 		t.Fatalf("应留下打码标记：%s", raw)
 	}
+	// 敏感词要按「包含」匹配：api_token / user_password 这类命名最常见，
+	// 之前只有 name 恰好等于 token 才打码，这些全漏。
+	for _, name := range []string{"api_token", "user_password", "X-API-KEY"} {
+		audit.Record("set_env_var", true, SetEnvArgs{
+			Env: "dev", Name: name, Value: "leaky-" + name,
+		}, time.Now(), nil)
+	}
+	if raw2, _ := os.ReadFile(filepath.Join(dir, "audit.jsonl")); strings.Contains(string(raw2), "leaky-") {
+		t.Fatalf("名字里含敏感词的变量值没打码：%s", raw2)
+	}
+
 	if err := audit.Clear(); err != nil {
 		t.Fatalf("Clear: %v", err)
 	}

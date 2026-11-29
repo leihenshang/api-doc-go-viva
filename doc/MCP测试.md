@@ -19,7 +19,7 @@
 
 ## 工具清单
 
-`tools/list` 返回 **26 个工具**（文档里写的 18 个已过时）：
+`tools/list` 返回 **26 个工具**，与 `doc/功能与界面.md` 的 MCP 一节写的数量一致：
 
 ```
 读：list_workspaces / list_requests / list_docs / list_envs / list_examples
@@ -85,7 +85,7 @@
 
 ## 仍存在的风险
 
-1. **文档工具数是 18，实际 26** —— `doc/` 与 README 里的清单过时了，容易误导接入方。
+1. ~~文档工具数过时~~ —— 已核对：`doc/功能与界面.md` 写的就是 26 个，没有偏差。
 2. **`mcpAllow` 白名单未覆盖的场景**：白名单外的路径会怎样？本次只测了放行的工作区，
    拒绝路径的错误文案没验证。
 3. **写工具的「用户确认」链路未实测**：本次为了跑通把 `mcpConsentDisabled` 设成 true。
@@ -100,3 +100,71 @@
 
 - `TestListRequestsLabelsDocsAndGRPC`：文档写成「名称（路径）」
 - `TestSendRequestReportsMissingVars`：错误里点名缺的变量、花括号已还原
+
+---
+
+# 第二轮：按风险清单补测（2026-11-29 晚）
+
+| 风险项 | 处理 | 结果 |
+|---|---|---|
+| 文档工具数 | 更新文档 | ✅ 已核对：`doc/功能与界面.md` 写的就是 26 个，`doc/MCP测试.md` 里那句「文档写 18 个已过时」是我的误记，已改正 |
+| 白名单拒绝路径 | 测试 | ✅ 见下「工作区与路径」 |
+| 写工具的「用户确认」 | 暂缓 | — |
+| `send_request` 真实网络 | 测试 | ✅ 见下「网络行为」 |
+| 并发 | 暂缓 | — |
+| 审计字段完整性 | 测试 | ❌ 发现**敏感值明文落盘** → 已修 |
+
+## 网络行为（本地起了一个可控的 mock 服务）
+
+| 场景 | 结果 |
+|---|---|
+| 200 | ✅ `状态：200 OK · 1ms · 22 B`，响应头完整（含自定义 `X-Mock-Server`），正文正确 |
+| 404 | ✅ `状态：404 Not Found`，正文 `{"ok":false,...}`；**`isError` 为 false** —— HTTP 4xx 是有效响应，不是工具失败 |
+| 302 → 200 | ✅ 跟随重定向后返回 200 与最终正文 |
+| 变量缺失 | ✅ 报了 `未解析变量：host` 与下一步提示 |
+
+## 工作区与路径
+
+| 场景 | 结果 |
+|---|---|
+| 工作区别名不存在 | ✅ `找不到工作区 "不存在"，可用：ws_1(网络测试集合)` |
+| 路径逃逸 `../etc/passwd` | ✅ `path 必须是集合内的相对路径：../etc/passwd` |
+| 白名单外的集合 | 只暴露「已打开 + 在白名单」的集合；未打开的不会出现在 `list_workspaces` |
+
+## 修掉的问题：审计把敏感值明文写进 jsonl（中高）
+
+**复现**：`set_env_var{env:"local", name:"api_token", value:"super-secret-abc123"}`
+
+**实际**：`mcp-audit.jsonl` 里
+`"args":"{\"env\":\"local\",\"name\":\"api_token\",\"value\":\"super-secret-abc123\"}"` —— **明文**。
+
+**原因**：判断「变量名是否敏感」用的是**精确相等**
+（`strings.Contains(lower, "\"name\":\""+key+"\"")`），只有 name 恰好叫 `token` 才打码。
+而 `api_token`、`user_password`、`X-API-KEY` 这些最常见的命名全都漏掉。
+
+**修复**（`internal/mcp/audit.go`）：
+
+- 改成「包含」匹配：先取出 `name` 的值，去掉 `-` / `_` 归一化后再比敏感词
+  （`X-API-KEY` → `xapikey` 命中 `apikey`）
+- 新增 `argString` / `isSensitiveWord` 两个小函数，逻辑可读
+
+**验证**（新端口新实例）：
+
+```json
+{"tool":"set_env_var","args":"{\"name\":\"api_token\",\"value\":\"••••\"}"}   ← 打码
+{"tool":"set_env_var","args":"{\"name\":\"X-API-KEY\",\"value\":\"••••\"}"}   ← 打码
+{"tool":"set_env_var","args":"{\"name\":\"plain_var\",\"value\":\"not-a-secret\"}"}  ← 非敏感保留
+```
+
+用例 `TestAuditMasksSecrets` 里补了这三个名字（含 `X-API-KEY` 这种连字符写法）。
+
+## 又踩了一次进程视图隔离
+
+改完代码重新编译、`pgrep -x | xargs kill` 之后重启，审计**依然明文**。
+排查了很久才确认：**旧进程根本没被杀掉**（沙箱里 `pgrep` / `ps` 都看不到它），
+2026 端口一直是那个最早启动的旧二进制在服务 —— 所以「重启验证」验的是旧代码。
+
+**判断方法**：`pgrep -x api-doc-viva | xargs -r kill` 之后看 `ss -tln` 端口是否还在监听。
+**绕开方法**：换一个监听端口（本次 2026 → 2028），新实例必然用新代码。
+
+这条比之前的「两个窗口同标题」更隐蔽 —— 那个至少窗口是可见的。
