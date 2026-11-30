@@ -107,7 +107,12 @@ func (c *Collection) nodes() []index.Node {
 		if uid == "" {
 			continue
 		}
-		out = append(out, index.Node{UID: uid, Type: "folder", Path: folder.Dir, Title: folder.Name})
+		out = append(out, index.Node{
+			UID: uid, Type: "folder", Path: folder.Dir, Title: folder.Name,
+			// 分组没有文件内容，用「名字 + 路径」当摘要：改名/挪位置都会让它变脏，
+			// 这是推送需要的信号。留空会让 isDirty 恒真、每轮都重推。
+			Hash: ContentHash([]byte(folder.Name + "|" + folder.Dir)),
+		})
 	}
 	for _, entry := range c.ex.Entries {
 		uid := entryUID(entry)
@@ -250,7 +255,8 @@ func (c *Collection) CreateRequestWithUID(folder, name, method, uid string) (*Re
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Rebuild(); err != nil {
+	// 新建后必须重扫：Rebuild 用的是打开时那份树，新文件不在里面。
+	if err := c.Reload(); err != nil {
 		return nil, err
 	}
 	entry, err := c.entryByPath(rel)
@@ -487,7 +493,7 @@ func (c *Collection) CreateFolderWithUID(parent, name, uid string) error {
 			return err
 		}
 	}
-	return c.Rebuild()
+	return c.Reload()
 }
 
 // RenameFolder 分组改名。
@@ -766,6 +772,19 @@ func (c *Collection) SaveAsset(hash string, data []byte) (string, error) {
 
 // AssetPath 资源的本地路径。
 func (c *Collection) AssetPath(hash string) string { return c.ex.AssetPath(hash) }
+
+// RemoveFolder 把分组（含其中内容）移进回收站。
+func (c *Collection) RemoveFolder(dir string) error {
+	for _, folder := range c.ex.Folders {
+		if folder.Dir == dir {
+			if err := explorer.TrashFolder(c.Dir, folder); err != nil {
+				return err
+			}
+			return c.Rebuild()
+		}
+	}
+	return ErrNotFound
+}
 
 // ---- 明确不支持（viva 没有这些功能） ----
 
