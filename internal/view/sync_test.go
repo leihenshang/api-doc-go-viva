@@ -204,14 +204,30 @@ func TestSyncStateColorsAndOverviewBlock(t *testing.T) {
 		t.Fatalf("有错误应为 syncStateFault，实际 %d %q", state, hint)
 	}
 
-	// 详情页要显示同步区块与日志标题
+	// 详情页只显示状态与入口，配置在弹窗里
 	driver := openWindow(t, m)
 	defer driver.Close()
 	m.overview = true
 	pump(t, driver)
-	for _, want := range []string{"服务端同步", "服务端", "令牌", "立即同步"} {
+	for _, want := range []string{"服务端同步", "同步设置…"} {
 		if !shows(driver, want) {
 			t.Fatalf("详情页同步区块缺 %q：%v", want, painted(driver))
 		}
+	}
+	// 内联表单已经搬进弹窗，详情页不该再有这些
+	for _, gone := range []string{"粘贴令牌", "保存绑定"} {
+		if shows(driver, gone) {
+			t.Fatalf("详情页不该再有内联表单项 %q", gone)
+		}
+	}
+
+	// 关掉开关 → 状态回「未配置或已关闭」，树上不画图标
+	bind = m.syncBindOf()
+	bind.Enabled = false
+	if err := syncengine.SaveBind(col.Dir, bind); err != nil {
+		t.Fatalf("SaveBind: %v", err)
+	}
+	if state, hint := m.syncStateOf(col.Dir); state != syncStateOff || !strings.Contains(hint, "关闭") {
+		t.Fatalf("关掉开关应为 syncStateOff，实际 %d %q", state, hint)
 	}
 }

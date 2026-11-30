@@ -39,6 +39,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.importDialog(c)
 	m.mockDialog(c)
 	m.fieldMappingsDialog(c)
+	m.syncDialog(c)
 	m.runnerDialog(c)
 	m.runRulesDialog(c)
 	m.exportDialog(c)
@@ -1934,5 +1935,132 @@ func (m *Model) syncReportCard(c ui.C, rep *syncengine.Report) {
 			break
 		}
 		ui.Text(c, "· "+msg).FontSize(fs(10)).Muted().Ellipsis()
+	}
+}
+
+// syncDialog 是「同步设置」弹窗：开关 + 绑定表单 + 项目列表 + 操作按钮。
+//
+// 为什么做成弹窗而不是详情页内联：详情页要素已经不少（统计、字段字典、日志），
+// 内联一整套表单会把页面撑长；而且绑定是低频操作，收进弹窗更清爽。
+func (m *Model) syncDialog(c ui.C) {
+	ui.Modal(c, &m.ui.syncDialogOpen, "同步设置", ui.ModalSpec{Width: px(760), Height: px(620)}, func() {
+		ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(10)).Children(func() {
+				bind := m.syncBindOf()
+				// 开关：关掉时配置与游标都留着，只是不再同步、树上也不显示状态图标。
+				ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
+					formLabel(c, "启用同步")
+					if ui.Switch(c, &m.ui.syncOn, "启用同步").Changed() {
+						c.After(m.toggleSyncEnabled)
+					}
+					ui.Text(c, m.syncSwitchHint(bind)).FontSize(fs(10)).Muted().Ellipsis().MinWidth(0)
+					ui.Spacer(c)
+				})
+				ui.Divider(c)
+
+				ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+					formLabel(c, "服务端")
+					ui.TextField(c, &m.ui.syncURL, "服务端地址", "http://127.0.0.1:9090").Width(px(240))
+					ui.Spacer(c)
+				})
+				ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+					formLabel(c, "令牌")
+					ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴令牌").Width(px(160))
+					if ui.Button(c, "拉项目").Outline().Small().Clicked() {
+						c.After(m.fetchSyncProjects)
+					}
+					ui.Spacer(c)
+				})
+				ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+					formLabel(c, "方式")
+					if ui.Select(c, &m.ui.syncMode, []string{
+						syncengine.ModeAuto, syncengine.ModeManual, syncengine.ModeMirror,
+					}, nil).Width(px(110)).Changed() {
+						m.ui.syncNote = ""
+					}
+					ui.Text(c, syncModeHint(m.ui.syncMode)).FontSize(fs(10)).Muted().Ellipsis().MinWidth(0)
+					ui.Spacer(c)
+				})
+				ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+					formLabel(c, "口令")
+					ui.TextField(c, &m.ui.syncPass, "加密口令", "secret 跨机器解密用（可空）").Width(px(240))
+					ui.Spacer(c)
+				})
+
+				ui.Divider(c)
+				ui.Text(c, "服务端项目").FontSize(fs(11)).Muted()
+				if len(m.ui.syncProjects) == 0 {
+					hint := "点「拉项目」从服务端取列表。"
+					if bind.Linked && bind.ProjectID > 0 {
+						hint = "当前已绑定项目 #" + strconv.FormatUint(bind.ProjectID, 10) + "。"
+					}
+					ui.Text(c, hint).FontSize(fs(11)).Muted()
+				}
+				if len(m.ui.syncProjects) > 0 {
+					// 不再套一层固定高度的 Scroll：弹窗 body 本身就是滚动区，
+					// 项目列表跟着它滚就行（内层再套会触发「Modal 里手写高度」那条规则）。
+					{
+						ui.Column(c).FillWidth().Gap(px(2)).Children(func() {
+							for _, project := range m.ui.syncProjects {
+								item := project
+								selected := m.ui.syncProjectID == item.ID
+								row := ui.Row(c).FillWidth().PadX(px(8)).PadY(px(3)).Gap(px(8)).Items(ui.Center).
+									Radius(c.Theme().Metrics.RadiusControl).
+									Hover(ui.Look{}.Background(c.Theme().Hover)).
+									Hit(ui.ID(c), "绑定项目 "+item.Title)
+								if selected {
+									row.Background(m.pal.active)
+								}
+								row.Children(func() {
+									ui.Text(c, item.Title).FontSize(fs(11)).Grow(1).MinWidth(0).Ellipsis()
+									ui.Text(c, "#"+strconv.FormatUint(item.ID, 10)).FontSize(fs(10)).Mono().Muted()
+								})
+								if row.Clicked() {
+									c.After(func() { m.ui.syncProjectID = item.ID })
+								}
+							}
+						})
+					}
+				}
+				if m.ui.syncNote != "" {
+					ui.Text(c, m.ui.syncNote).FontSize(fs(11)).Muted().Ellipsis()
+				}
+				if m.ui.syncReport != nil {
+					m.syncReportCard(c, m.ui.syncReport)
+				}
+			})
+		})
+	}, func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+			if m.syncBindOf().Linked {
+				if ui.Button(c, "解除关联").Ghost().Small().Clicked() {
+					c.After(m.unbindSync)
+				}
+			}
+			ui.Spacer(c)
+			if ui.Button(c, "保存绑定").Outline().Clicked() {
+				c.After(m.saveSyncBind)
+			}
+			if ui.Button(c, "立即同步").Icon(IconSend).Clicked() {
+				c.After(m.runSyncNow)
+			}
+			if ui.Button(c, "关闭").Clicked() {
+				m.ui.syncDialogOpen = false
+			}
+		})
+	})
+}
+
+// syncSwitchHint 是开关旁的一句话：为什么关着、关着时什么行为。
+func (m *Model) syncSwitchHint(bind syncengine.BindInfo) string {
+	switch {
+	case !bind.Linked || bind.ProjectID == 0:
+		return "还没绑定项目"
+	case !bind.Enabled:
+		return "已关闭：不再同步，集合树上也不显示状态图标"
+	case syncengine.ModeOf(bind.Mode) == syncengine.ModeAuto:
+		return "打开集合时自动同步"
+	default:
+		return "只在点「立即同步」时跑"
 	}
 }

@@ -78,6 +78,8 @@ func (m *Model) saveSyncBind() {
 	}
 	bind := m.syncBindOf()
 	bind.Linked = true
+	// 第一次保存绑定视为打开开关：用户点了「保存绑定」就是要它生效。
+	bind.Enabled = true
 	bind.ServerURL = url
 	bind.ProjectID = m.ui.syncProjectID
 	bind.Mode = syncengine.ModeOf(m.ui.syncMode)
@@ -266,7 +268,7 @@ func (m *Model) shouldAutoSync() bool {
 		return false
 	}
 	bind := m.syncBindOf()
-	if !bind.Linked || bind.ProjectID == 0 {
+	if !bind.Linked || bind.ProjectID == 0 || !bind.Enabled {
 		return false
 	}
 	return syncengine.ModeOf(bind.Mode) == syncengine.ModeAuto
@@ -274,9 +276,9 @@ func (m *Model) shouldAutoSync() bool {
 
 // sync状态码：树上的云图标据此上色。
 const (
-	syncStateOff   = 0 // 未配置
-	syncStateOK    = 1 // 已配置且上次同步无错
-	syncStateFault = 2 // 已配置但上次同步报错 / 令牌解不开
+	syncStateOff   = 0 // 未配置或开关关闭（树上不画图标）
+	syncStateOK    = 1 // 已启用且上次同步无错
+	syncStateFault = 2 // 已启用但上次同步报错 / 令牌解不开
 )
 
 // syncStateOf 判断某个集合的同步状态。
@@ -287,6 +289,9 @@ func (m *Model) syncStateOf(dir string) (int, string) {
 	bind, err := syncengine.LoadBind(dir)
 	if err != nil || !bind.Linked || bind.ProjectID == 0 {
 		return syncStateOff, "未配置服务端同步"
+	}
+	if !bind.Enabled {
+		return syncStateOff, "同步已关闭"
 	}
 	if bind.TokenLocked {
 		return syncStateFault, "本机解不开令牌，请在集合详情页重填"
@@ -327,4 +332,32 @@ func (m *Model) loadSyncFormFor(dir string) {
 	m.openSyncSection()
 	m.ui.syncProjects = nil
 	m.ui.syncReport = nil
+}
+
+// toggleSyncEnabled 让开关立即生效：写绑定 + 刷新（树上的图标跟着出现/消失）。
+func (m *Model) toggleSyncEnabled() {
+	dir := m.syncDir()
+	if dir == "" {
+		return
+	}
+	bind := m.syncBindOf()
+	if m.ui.syncOn && (!bind.Linked || bind.ProjectID == 0) {
+		// 没绑过就开开关没有意义：提示用户先绑定，并把开关拨回去。
+		m.ui.syncOn = false
+		m.ui.syncNote = "先填服务端与令牌、选一个项目并保存绑定，再打开开关"
+		m.invalidator.Invalidate()
+		return
+	}
+	bind.Enabled = m.ui.syncOn
+	if err := syncengine.SaveBind(dir, bind); err != nil {
+		m.ui.syncNote = "保存开关失败：" + err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	if bind.Enabled {
+		m.ui.syncNote = "同步已开启"
+	} else {
+		m.ui.syncNote = "同步已关闭（配置保留）"
+	}
+	m.invalidator.Invalidate()
 }

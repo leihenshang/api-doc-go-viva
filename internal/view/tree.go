@@ -436,14 +436,13 @@ func (m *Model) activateFolderRoot(root int) {
 func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 	root := row.root
 	m.treeTooltip(c, ui.Text(c, row.name).FontSize(fs(13)).Bold().Ellipsis().LabelFor(m.tree.RowID(i)), row)
-	// 同步状态标记：已配置正常=绿、故障=红、未配置=灰。
-	// 只有「这个集合根配了同步」才画，没配就是默认的灰云（一眼看出哪个集合在同步）。
+	// 同步状态标记：只在「开关打开且绑过项目」时出现 —— 未配置或关掉开关就不占位置。
+	// 绿=上次无错、红=上次报错或令牌解不开。
 	rootDir := ""
 	if row.root >= 0 && row.root < len(m.roots) && m.roots[row.root].col != nil {
 		rootDir = m.roots[row.root].col.Dir
 	}
-	state, stateHint := m.rootSyncState(rootDir)
-	{
+	if state, stateHint := m.rootSyncState(rootDir); state != syncStateOff {
 		mark := ui.Icon(c, IconServer).Size(px(12), px(12)).Color(m.syncStatusColor(state))
 		// Tooltip 要身份：给它一个 Hit。
 		mark.Hit(ui.ID(c), "同步状态 "+row.name).Tooltip(stateHint)

@@ -35,7 +35,10 @@ const (
 
 // BindInfo 是一份绑定信息。
 type BindInfo struct {
-	Linked    bool   `json:"linked"`
+	Linked bool `json:"linked"`
+	// Enabled 是同步开关：关掉时配置与游标都留着，只是不自动跑、树上也不显示状态图标。
+	// 与 Linked 的区别：Linked 说「绑过没有」，Enabled 说「现在要不要同步」。
+	Enabled   bool   `json:"enabled"`
 	ServerURL string `json:"serverUrl"`
 	ProjectID uint64 `json:"projectId"`
 	Mode      string `json:"mode"` // auto | manual | mirror
