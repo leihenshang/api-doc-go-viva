@@ -1424,14 +1424,21 @@ func (m *Model) saveRequest() {
 
 // applyEnv 切换当前环境：重新读变量、记住到偏好（按集合根记），发送立即生效。
 func (m *Model) applyEnv(name string) {
+	// 优先级：请求 > 集合（环境）> 全局 —— 从低到高覆盖，所以先放全局再让环境盖。
+	// 请求级变量（脚本 vars.pre-request）在发送时叠加，比这里更晚、优先更高。
 	vars := map[string]string{}
-	if name != "" {
+	for key, value := range explorer.LoadGlobals(m.col.Dir) {
+		vars[key] = value
+	}
+	if name != "" && name != explorer.GlobalsName {
 		loaded, err := explorer.LoadEnv(m.col.Dir, name)
 		if err != nil {
 			m.ui.envErr = err.Error()
 			return
 		}
-		vars = loaded
+		for key, value := range loaded {
+			vars[key] = value
+		}
 	}
 	m.ui.envErr = ""
 	m.envName = name

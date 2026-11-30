@@ -342,6 +342,16 @@ func (m *Model) envPicker(c ui.C) {
 					}
 				}
 				menu.Separator()
+				// 全局变量放在环境下拉里（服务端 scope=3，只读镜像）：它参与 {{变量}}
+				// 解析但优先级最低，放在同一处切换最直观。
+				globalsItem := menu.Item(explorer.GlobalsName)
+				if m.envName == explorer.GlobalsName {
+					globalsItem.Checked(true)
+				}
+				if globalsItem.Clicked() {
+					c.After(func() { m.applyEnv(explorer.GlobalsName) })
+				}
+				menu.Separator()
 				if menu.Item("环境设置…").Icon(IconGear).Clicked() {
 					c.After(func() { m.openEnvEditorFor(m.envName) })
 				}
