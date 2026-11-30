@@ -589,6 +589,15 @@ func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
 		})
 	}
 	menu.Separator()
+	if m.syncBindOf().Linked {
+		if menu.Item("同步…").Icon(IconSend).Clicked() {
+			c.After(func() {
+				m.ui.settingsOpen = true
+				m.ui.settingsSection = 4 // 「同步」分区
+				m.openSyncSection()
+			})
+		}
+	}
 	closeItem := menu.Item("关闭集合")
 	if len(m.roots) <= 1 {
 		closeItem.Disabled(true)

@@ -55,6 +55,19 @@ func (m *Model) statusActions(c ui.C) {
 	if mockButton.Clicked() {
 		m.openMock()
 	}
+	_, syncHint := m.syncLabel()
+	syncButton := ui.Button(c, "同步").Icon(IconSend).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(syncHint)
+	if !hasCollection {
+		syncButton.Disabled(true)
+	}
+	if syncButton.Clicked() {
+		c.After(func() {
+			m.ui.settingsOpen = true
+			m.ui.settingsSection = 4
+			m.openSyncSection()
+		})
+	}
+
 	mockDot := m.pal.border
 	if m.mock.running {
 		mockDot = c.Theme().Success

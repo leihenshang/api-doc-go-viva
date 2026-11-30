@@ -19,10 +19,12 @@ import (
 	"github.com/leihenshang/api-doc-go-viva/internal/ime"
 	appmcp "github.com/leihenshang/api-doc-go-viva/internal/mcp"
 	appmock "github.com/leihenshang/api-doc-go-viva/internal/mock"
+	"github.com/leihenshang/api-doc-go-viva/internal/remotesync"
 	"github.com/leihenshang/api-doc-go-viva/internal/runner"
 	"github.com/leihenshang/api-doc-go-viva/internal/script"
 	"github.com/leihenshang/api-doc-go-viva/internal/send"
 	"github.com/leihenshang/api-doc-go-viva/internal/settings"
+	"github.com/leihenshang/api-doc-go-viva/internal/syncengine"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -399,6 +401,16 @@ type workspaceUI struct {
 	// Mock 弹窗：开关与监听地址。
 	mockOpen     bool
 	mockAddrText string
+	// ---- 服务端同步（设置里的「同步」分区） ----
+	syncURL       string
+	syncToken     string
+	syncPass      string
+	syncProjectID uint64
+	syncMode      string
+	syncNote      string
+	syncBusy      bool
+	syncProjects  []remotesync.Project
+	syncReport    *syncengine.Report
 
 	// Mock 单条规则弹窗：状态码 / 延迟 / 覆盖响应体。
 	mockRuleOpen   bool

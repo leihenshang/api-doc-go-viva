@@ -11,6 +11,7 @@ import (
 	"github.com/leihenshang/api-doc-go-viva/internal/runner"
 	"github.com/leihenshang/api-doc-go-viva/internal/secrets"
 	"github.com/leihenshang/api-doc-go-viva/internal/settings"
+	"github.com/leihenshang/api-doc-go-viva/internal/syncengine"
 	"github.com/leihenshang/api-doc-go-viva/internal/updater"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
@@ -233,6 +234,10 @@ func (m *Model) settingsDialog(c ui.C) {
 					})
 					if row.Clicked() {
 						m.ui.settingsSection = section
+						if section == 4 {
+							// 进分区才读绑定：令牌解不出来时要提示重填，放在这里比每帧都读省事。
+							m.openSyncSection()
+						}
 					}
 				}
 			})
@@ -247,6 +252,8 @@ func (m *Model) settingsDialog(c ui.C) {
 						m.settingsLocal(c)
 					case 3:
 						m.settingsAbout(c)
+					case 4:
+						m.settingsSync(c)
 					default:
 						m.settingsAppearance(c)
 					}
@@ -271,7 +278,7 @@ func (m *Model) settingsDialog(c ui.C) {
 }
 
 // settingsSections 是设置左侧的分区顺序（只列软件设置本身）。
-var settingsSections = []string{"外观", "网络与安全", "本地数据", "关于"}
+var settingsSections = []string{"外观", "网络与安全", "本地数据", "关于", "同步"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
 var formLabelWidth float32 = 90
@@ -1784,4 +1791,150 @@ func (m *Model) openCollectionDialogs(c ui.C) {
 			}
 		})
 	})
+}
+
+// settingsSync 是设置里的「同步」分区：绑定服务端项目、拉项目列表、执行一轮同步。
+//
+// 布局照 UI 规范：项目列表条数不可控 → 套滚动区并给覆盖式滚动条留白；
+// 地址与项目名可能很长 → Ellipsis（全局 EllipsisTooltips 已开，悬停能看全文）；
+// 按钮集中在底部一行，不跟着内容滚。
+func (m *Model) settingsSync(c ui.C) {
+	ui.Text(c, "同步").FontSize(fs(12)).Bold().Muted()
+	if m.syncDir() == "" {
+		ui.Text(c, "先打开一个集合：同步是按集合绑定的。").FontSize(fs(11)).Muted()
+		return
+	}
+
+	bind := m.syncBindOf()
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "服务端地址")
+		ui.TextField(c, &m.ui.syncURL, "服务端地址", "http://127.0.0.1:9090").Width(px(260))
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "访问令牌")
+		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴 PAT 或登录令牌").Width(px(260))
+		if ui.Button(c, "拉项目").Outline().Small().Clicked() {
+			c.After(m.fetchSyncProjects)
+		}
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "同步方式")
+		if ui.Select(c, &m.ui.syncMode, []string{
+			syncengine.ModeAuto, syncengine.ModeManual, syncengine.ModeMirror,
+		}, nil).Width(px(120)).Changed() {
+			// 只改表单值，点「保存绑定」才落盘 —— 与其它分区一致。
+			m.ui.syncNote = ""
+		}
+		ui.Text(c, syncModeHint(m.ui.syncMode)).FontSize(fs(10)).Muted().Ellipsis().MinWidth(0)
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "加密口令")
+		ui.TextField(c, &m.ui.syncPass, "加密口令", "secret 变量跨机器解密用（可空）").Width(px(260))
+		ui.Spacer(c)
+	})
+	ui.Text(c, "口令只决定 secret 变量能否跨机器解密；留空时 secret 值不会同步出去。").
+		FontSize(fs(10)).Muted()
+
+	ui.Divider(c)
+	ui.Text(c, "服务端项目").FontSize(fs(11)).Muted()
+	if len(m.ui.syncProjects) == 0 {
+		hint := "点上面的「拉项目」从服务端取列表。"
+		if bind.Linked && bind.ProjectID > 0 {
+			hint = "当前已绑定项目 #" + strconv.FormatUint(bind.ProjectID, 10) + "。"
+		}
+		ui.Text(c, hint).FontSize(fs(11)).Muted()
+	}
+	// 项目可能很多：固定高度 + 滚动条，不把下面的按钮顶出弹窗。
+	if len(m.ui.syncProjects) > 0 {
+		ui.Scroll(c).FillWidth().Height(px(140)).Scrollbars().Children(func() {
+			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(2)).Children(func() {
+				for _, project := range m.ui.syncProjects {
+					item := project
+					selected := m.ui.syncProjectID == item.ID
+					row := ui.Row(c).FillWidth().PadX(px(8)).PadY(px(4)).Gap(px(8)).Items(ui.Center).
+						Radius(c.Theme().Metrics.RadiusControl).
+						Hover(ui.Look{}.Background(c.Theme().Hover)).
+						Hit(ui.ID(c), "同步项目 "+item.Title)
+					if selected {
+						row.Background(m.pal.active)
+					}
+					row.Children(func() {
+						ui.Text(c, item.Title).FontSize(fs(11)).Grow(1).MinWidth(0).Ellipsis()
+						ui.Text(c, "#"+strconv.FormatUint(item.ID, 10)).FontSize(fs(10)).Mono().Muted()
+					})
+					if row.Clicked() {
+						c.After(func() { m.ui.syncProjectID = item.ID })
+					}
+				}
+			})
+		})
+	}
+
+	ui.Divider(c)
+	if m.ui.syncNote != "" {
+		ui.Text(c, m.ui.syncNote).FontSize(fs(11)).Muted().Ellipsis()
+	}
+	if m.ui.syncReport != nil {
+		m.syncReportCard(c, m.ui.syncReport)
+	} else if bind.Linked && bind.ProjectID > 0 {
+		ui.Text(c, "已绑定项目 #"+strconv.FormatUint(bind.ProjectID, 10)+
+			"（游标 "+strconv.FormatInt(bind.Cursor, 10)+"）").FontSize(fs(11)).Muted()
+	}
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		if ui.Button(c, "保存绑定").Outline().Clicked() {
+			c.After(m.saveSyncBind)
+		}
+		if ui.Button(c, "立即同步").Icon(IconSend).Clicked() {
+			c.After(m.runSyncNow)
+		}
+		if bind.Linked {
+			if ui.Button(c, "解除关联").Ghost().Small().Clicked() {
+				c.After(m.unbindSync)
+			}
+		}
+		ui.Spacer(c)
+	})
+}
+
+// syncModeHint 是同步方式的一句话说明。
+func syncModeHint(mode string) string {
+	switch syncengine.ModeOf(mode) {
+	case syncengine.ModeManual:
+		return "只在点「立即同步」时跑，届时仍双向"
+	case syncengine.ModeMirror:
+		return "只拉不推，本地改动不会上传"
+	default:
+		return "双向：既拉也推"
+	}
+}
+
+// syncReportCard 是上一轮同步的结果（条数 + 前几条错误）。
+func (m *Model) syncReportCard(c ui.C, rep *syncengine.Report) {
+	ui.Row(c).FillWidth().Gap(px(12)).Items(ui.Center).Children(func() {
+		ui.Text(c, "上一轮").FontSize(fs(10)).Muted()
+		ui.Text(c, "拉 "+strconv.Itoa(rep.Pulled)).FontSize(fs(11))
+		ui.Text(c, "推 "+strconv.Itoa(rep.Pushed)).FontSize(fs(11))
+		if rep.Conflicts > 0 {
+			ui.Text(c, "冲突 "+strconv.Itoa(rep.Conflicts)).FontSize(fs(11)).Color(c.Theme().Warning)
+		}
+		if rep.Rejected > 0 {
+			ui.Text(c, "被拒 "+strconv.Itoa(rep.Rejected)).FontSize(fs(11)).Color(c.Theme().Danger)
+		}
+		if rep.Skipped > 0 {
+			ui.Text(c, "跳过 "+strconv.Itoa(rep.Skipped)).FontSize(fs(11)).Muted()
+		}
+		ui.Spacer(c)
+	})
+	// 错误最多列 3 条：再多也是噪声，完整内容在日志里。
+	for i, msg := range rep.Errors {
+		if i >= 3 {
+			ui.Text(c, "还有 "+strconv.Itoa(len(rep.Errors)-3)+" 条错误未显示").
+				FontSize(fs(10)).Muted()
+			break
+		}
+		ui.Text(c, "· "+msg).FontSize(fs(10)).Muted().Ellipsis()
+	}
 }
