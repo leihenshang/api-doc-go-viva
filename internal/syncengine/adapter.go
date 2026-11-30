@@ -15,6 +15,8 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"github.com/google/uuid"
+	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
 	collection "github.com/leihenshang/api-doc-go-share/collection"
 	"github.com/leihenshang/api-doc-go-viva/internal/index"
 )
@@ -156,3 +158,21 @@ func sortStrings(items []string) {
 		}
 	}
 }
+
+// ---- syncapi 契约类型：engine 里直接用这些名字 ----
+
+type (
+	Meta     = syncapi.Meta
+	State    = syncapi.State
+	Item     = syncapi.Item
+	Changes  = syncapi.Changes
+	Snapshot = syncapi.Snapshot
+	Op       = syncapi.Op
+	OpResult = syncapi.OpResult
+	PushReq  = syncapi.PushReq
+	PushResp = syncapi.PushResp
+	Payload  = syncapi.Payload
+)
+
+// NewUID 生成条目身份（UUID v4）。新建条目时要写进文件 meta.uid。
+func NewUID() string { return uuid.NewString() }
