@@ -13,6 +13,7 @@ package syncengine
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -223,3 +224,76 @@ func DocImageURLs(content string) []string {
 
 // imageURLPattern 匹配 Markdown 的 ![](...) 与 HTML 的 <img src="...">。
 var imageURLPattern = regexp.MustCompile(`!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["']([^"']+)["']`)
+
+// ---- 任务 7：请求 extra 的序列化（服务端 SyncPayload.extra 的取值） ----
+
+// 服务端认识的 extra 键（S11 契约）。值一律输出：空串表示清空，键缺失表示不改 ——
+// 「本地删掉的字段服务端也要删掉」靠的是**始终给出这些键**，而不是靠省略。
+const (
+	extraKeyDesc      = "desc"
+	extraKeySummary   = "summary"
+	extraKeyHeaders   = "headers"
+	extraKeyParams    = "params"
+	extraKeyRetType   = "retType"
+	extraKeyRetParams = "retParams"
+	extraKeyRetSample = "retSample"
+	// viva 自有键：服务端当不透明 JSON 存（Payload.Extra 是 string），Web 端不解析。
+	extraKeyBodyType   = "bodyType"
+	extraKeyBody       = "body"
+	extraKeyBodyForm   = "bodyForm"
+	extraKeyBodyFields = "bodyFields"
+	extraKeyBodyDescs  = "bodyDescs"
+	extraKeyAuth       = "auth"
+	extraKeySettings   = "settings"
+)
+
+// SyncExtra 把请求的可同步字段聚合成 extra JSON。
+//
+// 与 Wails 版的差别：那边从客户端领域模型取十来个字段（含响应文档、脚本、断言），
+// viva 的 RequestFile 只有 HTTP 块 + Extra，所以「收不到的」一律原样从 r.Extra 合并，
+// 保证脚本 / 断言 / 响应文档这类 viva 存在 Extra 里的内容不丢。
+func SyncExtra(r *Request) string {
+	if r == nil {
+		return ""
+	}
+	extra := map[string]any{
+		extraKeyDesc:       r.Docs,
+		extraKeySummary:    r.Summary,
+		extraKeyHeaders:    marshalKVList(r.HTTP.Headers),
+		extraKeyParams:     marshalKVList(r.HTTP.Params),
+		extraKeyRetType:    "",
+		extraKeyRetParams:  "",
+		extraKeyRetSample:  "",
+		extraKeyBodyType:   r.HTTP.Body.Type,
+		extraKeyBody:       r.HTTP.Body.Raw,
+		extraKeyBodyForm:   r.HTTP.Body.Form,
+		extraKeyBodyDescs:  r.HTTP.Body.Descs,
+		extraKeyBodyFields: r.HTTP.Body.Fields,
+		extraKeyAuth:       r.HTTP.Auth,
+		extraKeySettings:   r.Settings,
+	}
+	// r.Extra 里是 viva 保留的未知/扩展字段（脚本、断言、响应文档…）：
+	// 只补契约里没有的键，避免覆盖上面算好的值。
+	for key, value := range r.Extra {
+		if _, exists := extra[key]; !exists {
+			extra[key] = value
+		}
+	}
+	raw, err := json.Marshal(extra)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// marshalKVList 把键值行序列化成 JSON 字符串（空列表给空串，与 Wails 版一致）。
+func marshalKVList(rows []collection.KV) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}

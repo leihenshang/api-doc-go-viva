@@ -46,6 +46,9 @@ type BindInfo struct {
 	GlobalCursor int64 `json:"globalCursor,omitempty"`
 	// Token 访问令牌，只存在于内存：落盘一律写 TokenEnc 密文。
 	Token string `json:"-"`
+	// AssetURLs 是「内容 hash → 服务端 URL」的离线映射：拉下来的文档图片改写成本地
+	// /doc-assets/<hash>，再推送时靠它换回服务端 URL（否则每次同步都会把图片地址重推一遍）。
+	AssetURLs map[string]string `json:"assetUrls,omitempty"`
 	// TokenEnc 是 Token 的密文（secrets 的 enc: 前缀）。
 	TokenEnc string `json:"tokenEnc,omitempty"`
 	// TokenLocked 表示密文存在但本机解不开（换机 / 口令改了）：仅内存标记，
