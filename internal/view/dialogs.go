@@ -1962,7 +1962,7 @@ func (m *Model) syncDialog(c ui.C) {
 				state, stateHint := m.syncStateOf(m.syncDir())
 				ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 					if state != syncStateOff {
-						ui.Icon(c, IconServer).Size(px(12), px(12)).Color(m.syncStatusColor(state))
+						ui.Icon(c, IconCloud).Size(px(12), px(12)).Color(m.syncStatusColor(state))
 					}
 					line := stateHint
 					if bind.LastSyncAt > 0 {

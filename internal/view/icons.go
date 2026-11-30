@@ -590,3 +590,28 @@ var IconSort = gfx.Icon{
 		gfx.LineTo(9.0, 18.0),
 	},
 }
+
+// IconCloud 是集合树与同步入口上的状态标记（云）。
+// 圆弧用三次贝塞尔近似：gfx 的路径命令只有 Move/Line/Cubic/Quad/Close，没有 Arc。
+var IconCloud = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(17.5, 19.0),
+		gfx.LineTo(9.0, 19.0),
+		// 左半圆：从 (9,19) 绕到 (9,5)，半径 7
+		gfx.CubicTo(5.13, 19.0, 2.0, 15.87, 2.0, 12.0),
+		gfx.CubicTo(2.0, 8.13, 5.13, 5.0, 9.0, 5.0),
+		// 顶部小弧：接上右侧的 4.5 半径圆
+		gfx.CubicTo(11.5, 5.0, 13.76, 6.02, 15.36, 7.66),
+		// 右半圆：从 (15.36,7.66) 绕到 (17.5,19) 上方的 (17.5,10)，半径 4.5
+		gfx.CubicTo(17.13, 10.0, 17.5, 10.0, 17.5, 10.0),
+		gfx.LineTo(19.29, 10.0),
+		gfx.CubicTo(21.34, 10.0, 23.0, 11.66, 23.0, 13.71),
+		gfx.CubicTo(23.0, 15.76, 21.34, 17.41, 19.29, 17.41),
+		gfx.LineTo(17.5, 19.0),
+		gfx.ClosePath(),
+	},
+}

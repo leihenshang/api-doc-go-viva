@@ -443,7 +443,7 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 		rootDir = m.roots[row.root].col.Dir
 	}
 	if state, stateHint := m.rootSyncState(rootDir); state != syncStateOff {
-		mark := ui.Icon(c, IconServer).Size(px(12), px(12)).Color(m.syncStatusColor(state))
+		mark := ui.Icon(c, IconCloud).Size(px(12), px(12)).Color(m.syncStatusColor(state))
 		// Tooltip 要身份：给它一个 Hit。
 		mark.Hit(ui.ID(c), "同步状态 "+row.name).Tooltip(stateHint)
 	}

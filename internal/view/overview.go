@@ -84,10 +84,7 @@ type overviewAction struct {
 
 // overviewActions 是「新建请求」右侧的次要动作，顺序就是显示顺序。
 var overviewActions = []overviewAction{
-	{"新建文档", IconFilePlus, func(m *Model, c ui.C) { c.After(m.createDoc) }},
-	{"打开集合", IconFolderOpen, func(m *Model, c ui.C) { c.After(m.chooseCollection) }},
 	{"公共参数", IconSliders, func(m *Model, c ui.C) { c.After(m.openDefaults) }},
-	{"设置", IconGear, func(m *Model, c ui.C) { m.openSettings() }},
 	{"导出 Markdown", IconImport, func(m *Model, c ui.C) { c.After(func() { m.openExport("md") }) }},
 	{"导出 HTML", IconGlobe, func(m *Model, c ui.C) { c.After(func() { m.openExport("html") }) }},
 	// 放末尾：行内放不下会被收进「⋯ 更多动作」，不会把前面的按钮挤出边界。
@@ -205,10 +202,10 @@ func (m *Model) overviewManageRow(c ui.C) {
 			c.After(m.openFieldMappings)
 		}
 		state, stateHint := m.syncStateOf(m.syncDir())
-		syncButton := ui.Button(c, "同步设置").Icon(IconServer).Outline().Small()
+		syncButton := ui.Button(c, "同步设置").Icon(IconCloud).Outline().Small()
 		if state != syncStateOff {
 			syncButton = syncButton.Tooltip(stateHint)
-			ui.Icon(c, IconServer).Size(px(11), px(11)).Color(m.syncStatusColor(state))
+			ui.Icon(c, IconCloud).Size(px(11), px(11)).Color(m.syncStatusColor(state))
 		}
 		if syncButton.Clicked() {
 			c.After(func() {

@@ -697,7 +697,9 @@ func TestCreateDocThenEditAndPreview(t *testing.T) {
 	model := New(col, "", nil)
 	driver := openWindow(t, model)
 
-	// 集合树上的入口：点「新建文档」会新建 docs/新建文档.md 并选中它。
+	// 入口在集合树的行尾「⋯」菜单里（详情页的动作行已按要求去掉「新建文档」）。
+	click(t, driver, "更多 文档集合")
+	pump(t, driver)
 	click(t, driver, "新建文档")
 	waitForControl(t, driver, "MD 新建文档")
 	if model.tab != tabEdit {

@@ -48,7 +48,7 @@ func (m *Model) statusActions(c ui.C) {
 	}
 
 	mockLabel, mockHint := m.mockLabel()
-	mockButton := ui.Button(c, "Mock").Icon(IconServer).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(mockHint)
+	mockButton := ui.Button(c, "Mock").Icon(IconCloud).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(mockHint)
 	if !hasCollection {
 		mockButton.Disabled(true)
 	}
