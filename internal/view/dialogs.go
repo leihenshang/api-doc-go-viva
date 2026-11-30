@@ -40,6 +40,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.mockDialog(c)
 	m.fieldMappingsDialog(c)
 	m.syncDialog(c)
+	m.globalsDialog(c)
 	m.runnerDialog(c)
 	m.runRulesDialog(c)
 	m.exportDialog(c)

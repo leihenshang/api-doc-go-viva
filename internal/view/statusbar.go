@@ -43,12 +43,23 @@ func (m *Model) statusActions(c ui.C) {
 	if !hasCollection {
 		trash.Disabled(true)
 	}
+
+	// 全局变量：服务端 scope=3、只读镜像，跟集合级的「变量环境」不是一回事，
+	// 所以单独放在底栏，不进环境下拉。
+	globals := ui.Button(c, "变量").Icon(IconGlobe).Ghost().XSmall().Weight(gfx.WeightRegular).
+		Tooltip("全局变量（跨项目共享，服务端维护）")
+	if !hasCollection {
+		globals.Disabled(true)
+	}
+	if globals.Clicked() {
+		c.After(m.openGlobals)
+	}
 	if trash.Clicked() {
 		m.openTrash()
 	}
 
 	mockLabel, mockHint := m.mockLabel()
-	mockButton := ui.Button(c, "Mock").Icon(IconCloud).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(mockHint)
+	mockButton := ui.Button(c, "Mock").Icon(IconServer).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(mockHint)
 	if !hasCollection {
 		mockButton.Disabled(true)
 	}

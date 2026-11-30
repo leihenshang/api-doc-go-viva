@@ -401,6 +401,11 @@ type workspaceUI struct {
 	// Mock 弹窗：开关与监听地址。
 	mockOpen     bool
 	mockAddrText string
+	// ---- 全局变量（底栏入口 + 编辑弹窗） ----
+	gvOpen bool
+	gvRows []gvRow
+	gvNote string
+
 	// ---- 字段字典（集合详情页 + 编辑弹窗） ----
 	fmOpen bool
 	fmRows []fmRow
