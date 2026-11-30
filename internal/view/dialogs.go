@@ -235,10 +235,6 @@ func (m *Model) settingsDialog(c ui.C) {
 					})
 					if row.Clicked() {
 						m.ui.settingsSection = section
-						if section == 4 {
-							// 进分区才读绑定：令牌解不出来时要提示重填，放在这里比每帧都读省事。
-							m.openSyncSection()
-						}
 					}
 				}
 			})
@@ -279,7 +275,7 @@ func (m *Model) settingsDialog(c ui.C) {
 }
 
 // settingsSections 是设置左侧的分区顺序（只列软件设置本身）。
-var settingsSections = []string{"外观", "网络与安全", "本地数据", "关于", "同步"}
+var settingsSections = []string{"外观", "网络与安全", "本地数据", "关于"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
 var formLabelWidth float32 = 90

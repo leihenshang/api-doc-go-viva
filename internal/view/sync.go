@@ -11,9 +11,11 @@ package view
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/leihenshang/api-doc-go-viva/internal/remotesync"
 	"github.com/leihenshang/api-doc-go-viva/internal/syncengine"
+	"github.com/vivaui/viva/ui"
 )
 
 // syncBindOf 读当前集合的绑定；没打开集合或没绑定时返回零值。
@@ -204,11 +206,26 @@ func (m *Model) runSyncNow() {
 			return
 		}
 		rep, err := engine.RunOne()
+		// 记结果：树上的云图标与详情页的状态都看这两个字段。
+		bind.LastSyncAt = time.Now().Unix()
 		if err != nil {
+			bind.LastError = err.Error()
+			_ = syncengine.SaveBind(dir, bind)
+			_ = coll.AppendSyncLog(time.Now().Format("01-02 15:04:05") + " 失败：" + err.Error())
 			m.ui.syncReport = rep
 			m.ui.syncNote = "同步失败：" + err.Error()
 			return
 		}
+		summary := fmt.Sprintf("拉 %d · 推 %d · 冲突 %d · 跳过 %d", rep.Pulled, rep.Pushed, rep.Conflicts, rep.Skipped)
+		if rep.Rejected > 0 {
+			summary += fmt.Sprintf(" · 被拒 %d", rep.Rejected)
+		}
+		bind.LastError = ""
+		if len(rep.Errors) > 0 {
+			bind.LastError = rep.Errors[0]
+		}
+		_ = syncengine.SaveBind(dir, bind)
+		_ = coll.AppendSyncLog(time.Now().Format("01-02 15:04:05") + " " + summary)
 		m.ui.syncReport = rep
 		note := fmt.Sprintf("完成：拉取 %d · 推送 %d · 冲突 %d · 跳过 %d",
 			rep.Pulled, rep.Pushed, rep.Conflicts, rep.Skipped)
@@ -253,4 +270,61 @@ func (m *Model) shouldAutoSync() bool {
 		return false
 	}
 	return syncengine.ModeOf(bind.Mode) == syncengine.ModeAuto
+}
+
+// sync状态码：树上的云图标据此上色。
+const (
+	syncStateOff   = 0 // 未配置
+	syncStateOK    = 1 // 已配置且上次同步无错
+	syncStateFault = 2 // 已配置但上次同步报错 / 令牌解不开
+)
+
+// syncStateOf 判断某个集合的同步状态。
+func (m *Model) syncStateOf(dir string) (int, string) {
+	if dir == "" {
+		return syncStateOff, "没有打开的集合"
+	}
+	bind, err := syncengine.LoadBind(dir)
+	if err != nil || !bind.Linked || bind.ProjectID == 0 {
+		return syncStateOff, "未配置服务端同步"
+	}
+	if bind.TokenLocked {
+		return syncStateFault, "本机解不开令牌，请在集合详情页重填"
+	}
+	if bind.LastError != "" {
+		return syncStateFault, "上次同步失败：" + bind.LastError
+	}
+	if m.ui.syncBusy {
+		return syncStateOK, "同步中…"
+	}
+	return syncStateOK, "已同步到 " + bind.ServerURL
+}
+
+// rootSyncState 给集合树的每一行用：按该根自己的目录判断。
+func (m *Model) rootSyncState(rootDir string) (int, string) {
+	return m.syncStateOf(rootDir)
+}
+
+// syncStatusColor 把状态码映射成颜色。
+func (m *Model) syncStatusColor(state int) ui.Color {
+	switch state {
+	case syncStateOK:
+		return m.theme.Success
+	case syncStateFault:
+		return m.theme.Danger
+	default:
+		return m.theme.MutedForeground
+	}
+}
+
+// loadSyncFormFor 让详情页的表单对齐当前集合的绑定。
+// 每个集合一份绑定，但表单状态是共用的 —— 不按目录重载，切集合会看到上一个集合的地址。
+func (m *Model) loadSyncFormFor(dir string) {
+	if dir == "" || m.ui.syncLoadedDir == dir {
+		return
+	}
+	m.ui.syncLoadedDir = dir
+	m.openSyncSection()
+	m.ui.syncProjects = nil
+	m.ui.syncReport = nil
 }

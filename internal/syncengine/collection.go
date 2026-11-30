@@ -935,3 +935,48 @@ func explorerEnvByName(c *Collection, name string) ([]Var, error) {
 	}
 	return file.Vars, nil
 }
+
+// SyncLogFileName 是同步日志（每次一轮一行摘要，保留最近若干行）。
+const SyncLogFileName = "sync.log"
+
+// AppendSyncLog 追加一行日志；超过 maxSyncLogLines 行时从头裁剪，避免无限增长。
+func (c *Collection) AppendSyncLog(line string) error {
+	path := filepath.Join(c.Dir, syncDirName, SyncLogFileName)
+	lines := make([]string, 0, 64)
+	if data, err := os.ReadFile(path); err == nil {
+		for _, existing := range strings.Split(string(data), "\n") {
+			if strings.TrimSpace(existing) != "" {
+				lines = append(lines, existing)
+			}
+		}
+	}
+	lines = append(lines, line)
+	const maxSyncLogLines = 500
+	if len(lines) > maxSyncLogLines {
+		lines = lines[len(lines)-maxSyncLogLines:]
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+// SyncLogTail 读最后 n 行日志（界面上展示最近的同步历史）。
+func (c *Collection) SyncLogTail(n int) []string {
+	path := filepath.Join(c.Dir, syncDirName, SyncLogFileName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	lines := make([]string, 0, n)
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	// 最新的在前
+	for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
+		lines[left], lines[right] = lines[right], lines[left]
+	}
+	return lines
+}

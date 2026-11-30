@@ -57,6 +57,11 @@ type BindInfo struct {
 	// FieldMappingHashes 保留字段以对齐 Wails 版的绑定文件结构；
 	// viva 没有字段映射功能，这个映射始终为空。
 	FieldMappingHashes map[string]string `json:"fieldMappingHashes,omitempty"`
+	// LastError 是上一轮同步的错误摘要（空 = 上次成功）。集合树上的云图标据此上色：
+	// 非空标红。只在同步结束时写，不参与同步逻辑本身。
+	LastError string `json:"lastError,omitempty"`
+	// LastSyncAt 是上一次同步的时间（Unix 秒），界面上显示「几分钟前」。
+	LastSyncAt int64 `json:"lastSyncAt,omitempty"`
 	// AssetURLs 是「内容 hash → 服务端 URL」的离线映射：拉下来的文档图片改写成本地
 	// /doc-assets/<hash>，再推送时靠它换回服务端 URL（否则每次同步都会把图片地址重推一遍）。
 	AssetURLs map[string]string `json:"assetUrls,omitempty"`

@@ -416,6 +416,7 @@ type workspaceUI struct {
 	syncBusy      bool
 	syncProjects  []remotesync.Project
 	syncReport    *syncengine.Report
+	syncLoadedDir string // 表单当前对齐的是哪个集合（切集合要重载）
 
 	// Mock 单条规则弹窗：状态码 / 延迟 / 覆盖响应体。
 	mockRuleOpen   bool

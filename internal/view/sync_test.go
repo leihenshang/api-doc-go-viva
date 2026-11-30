@@ -1,6 +1,7 @@
 package view
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
@@ -166,5 +167,51 @@ func TestShouldAutoSyncOnlyForAuto(t *testing.T) {
 				t.Fatalf("%s 模式 shouldAutoSync = %v，期望 %v", tc.mode, got, tc.want)
 			}
 		})
+	}
+}
+
+// 集合级同步的可见性：树上的云图标按状态上色、详情页有同步区块。
+// （同步是 per-collection 的，所以配置在详情页而不是应用设置。）
+func TestSyncStateColorsAndOverviewBlock(t *testing.T) {
+	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(col, "", nil)
+
+	// 未配置 → 灰
+	if state, _ := m.syncStateOf(col.Dir); state != syncStateOff {
+		t.Fatalf("未配置应为 syncStateOff，实际 %d", state)
+	}
+
+	// 绑定后 → 正常（绿）
+	m.ui.syncURL = "http://127.0.0.1:9090"
+	m.ui.syncToken = "tok"
+	m.ui.syncProjectID = 3
+	m.saveSyncBind()
+	if state, _ := m.syncStateOf(col.Dir); state != syncStateOK {
+		t.Fatalf("绑定后应为 syncStateOK，实际 %d", state)
+	}
+
+	// 上次同步报错 → 故障（红）
+	bind := m.syncBindOf()
+	bind.LastError = "连接超时"
+	if err := syncengine.SaveBind(col.Dir, bind); err != nil {
+		t.Fatalf("SaveBind: %v", err)
+	}
+	if state, hint := m.syncStateOf(col.Dir); state != syncStateFault || !strings.Contains(hint, "连接超时") {
+		t.Fatalf("有错误应为 syncStateFault，实际 %d %q", state, hint)
+	}
+
+	// 详情页要显示同步区块与日志标题
+	driver := openWindow(t, m)
+	defer driver.Close()
+	m.overview = true
+	pump(t, driver)
+	for _, want := range []string{"服务端同步", "服务端", "令牌", "立即同步"} {
+		if !shows(driver, want) {
+			t.Fatalf("详情页同步区块缺 %q：%v", want, painted(driver))
+		}
 	}
 }

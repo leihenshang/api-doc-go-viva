@@ -53,6 +53,7 @@ func (m *Model) overviewPage(c ui.C) {
 			ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
 				FontSize(11).Muted().Color(theme.MutedForeground)
 			m.overviewFieldMappings(c)
+			m.overviewSync(c)
 			ui.Spacer(c)
 		})
 	})
@@ -342,4 +343,121 @@ func (m *Model) removeFieldMappingRow(index int) {
 	}
 	m.ui.fmRows = append(m.ui.fmRows[:index], m.ui.fmRows[index+1:]...)
 	m.invalidator.Invalidate()
+}
+
+// overviewSync 是详情页里的「服务端同步」区块。
+//
+// 同步是**集合级**的（一个集合绑一个服务端项目），所以配置放这里而不是应用设置：
+// 设置是全局的，把 per-collection 的东西放进去，切集合就会串。
+func (m *Model) overviewSync(c ui.C) {
+	m.loadSyncFormFor(m.col.Dir)
+	bind := m.syncBindOf()
+	state, stateHint := m.syncStateOf(m.col.Dir)
+
+	ui.Row(c).FillWidth().Items(ui.Center).Gap(px(8)).Children(func() {
+		ui.Text(c, "服务端同步").FontSize(fs(13)).Bold()
+		ui.Icon(c, IconServer).Size(px(13), px(13)).Color(m.syncStatusColor(state))
+		ui.Text(c, stateHint).FontSize(fs(10)).Muted().Ellipsis().MinWidth(0)
+		ui.Spacer(c)
+	})
+	if m.syncDir() == "" {
+		ui.Text(c, "没有打开的集合").FontSize(fs(11)).Muted()
+		return
+	}
+
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "服务端")
+		ui.TextField(c, &m.ui.syncURL, "服务端地址", "http://127.0.0.1:9090").Width(px(240))
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "令牌")
+		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴令牌").Width(px(160))
+		if ui.Button(c, "拉项目").Outline().Small().Clicked() {
+			c.After(m.fetchSyncProjects)
+		}
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "方式")
+		if ui.Select(c, &m.ui.syncMode, []string{
+			syncengine.ModeAuto, syncengine.ModeManual, syncengine.ModeMirror,
+		}, nil).Width(px(110)).Changed() {
+			m.ui.syncNote = ""
+		}
+		ui.Text(c, syncModeHint(m.ui.syncMode)).FontSize(fs(10)).Muted().Ellipsis().MinWidth(0)
+		ui.Spacer(c)
+	})
+	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
+		formLabel(c, "口令")
+		ui.TextField(c, &m.ui.syncPass, "加密口令", "secret 跨机器解密用（可空）").Width(px(240))
+		ui.Spacer(c)
+	})
+
+	// 项目列表（拉到才显示）：条数不可控 → 滚动区 + 滚条留白。
+	if len(m.ui.syncProjects) > 0 {
+		ui.Scroll(c).FillWidth().Height(px(120)).Scrollbars().Children(func() {
+			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(2)).Children(func() {
+				for _, project := range m.ui.syncProjects {
+					item := project
+					selected := m.ui.syncProjectID == item.ID
+					row := ui.Row(c).FillWidth().PadX(px(8)).PadY(px(3)).Gap(px(8)).Items(ui.Center).
+						Radius(c.Theme().Metrics.RadiusControl).
+						Hover(ui.Look{}.Background(c.Theme().Hover)).
+						Hit(ui.ID(c), "绑定项目 "+item.Title)
+					if selected {
+						row.Background(m.pal.active)
+					}
+					row.Children(func() {
+						ui.Text(c, item.Title).FontSize(fs(11)).Grow(1).MinWidth(0).Ellipsis()
+						ui.Text(c, "#"+strconv.FormatUint(item.ID, 10)).FontSize(fs(10)).Mono().Muted()
+					})
+					if row.Clicked() {
+						c.After(func() { m.ui.syncProjectID = item.ID })
+					}
+				}
+			})
+		})
+	}
+
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		if ui.Button(c, "保存绑定").Outline().Small().Clicked() {
+			c.After(m.saveSyncBind)
+		}
+		if ui.Button(c, "立即同步").Icon(IconSend).Small().Clicked() {
+			c.After(m.runSyncNow)
+		}
+		if bind.Linked && ui.Button(c, "解除关联").Ghost().Small().Clicked() {
+			c.After(m.unbindSync)
+		}
+		ui.Spacer(c)
+	})
+	if m.ui.syncNote != "" {
+		ui.Text(c, m.ui.syncNote).FontSize(fs(11)).Muted().Ellipsis()
+	}
+	if m.ui.syncReport != nil {
+		m.syncReportCard(c, m.ui.syncReport)
+	}
+	m.overviewSyncLog(c)
+}
+
+// overviewSyncLog 显示最近的同步日志（最新的在前，最多 5 条）。
+func (m *Model) overviewSyncLog(c ui.C) {
+	dir := m.syncDir()
+	if dir == "" {
+		return
+	}
+	coll, err := syncengine.OpenCollection(dir)
+	if err != nil {
+		return
+	}
+	lines := coll.SyncLogTail(5)
+	_ = coll.Close()
+	if len(lines) == 0 {
+		return
+	}
+	ui.Text(c, "同步日志").FontSize(fs(11)).Muted()
+	for _, line := range lines {
+		ui.Text(c, line).FontSize(fs(10)).Mono().Muted().Ellipsis()
+	}
 }

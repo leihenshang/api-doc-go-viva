@@ -62,9 +62,8 @@ func (m *Model) statusActions(c ui.C) {
 	}
 	if syncButton.Clicked() {
 		c.After(func() {
-			m.ui.settingsOpen = true
-			m.ui.settingsSection = 4
-			m.openSyncSection()
+			m.overview = true
+			m.invalidator.Invalidate()
 		})
 	}
 
