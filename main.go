@@ -89,6 +89,9 @@ func main() {
 	if *panel == "mcp" {
 		model.OpenMCPSettings()
 	}
+	// 这行之后进入 viva 的窗口创建；`viva dev` 的 worker 是**建完窗口后**才回连父进程的，
+	// 所以卡住时这条日志就是分界线：有它没后续 = 卡在起窗口，不是同步/载入的问题。
+	log.Printf("准备启动界面…")
 	if err := model.Run(); err != nil {
 		log.Fatal(err)
 	}
