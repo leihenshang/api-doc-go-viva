@@ -459,88 +459,17 @@ func (m *Model) rootRow(c ui.C, row *treeRow, i int) {
 	}
 	if more.Clicked() {
 		c.After(func() {
-			// 集合菜单与请求行菜单共用 m.menuOpen：打开一个必须先清掉另一个，
-			// 否则集合菜单开着时，残留的 menuEntry 会让请求行的菜单也画出来（叠加）。
-			m.menuEntry = ""
-			m.menuRoot = root
-			m.menuOpen = true
+			m.openTreeMenu(root, "", "")
 		})
 	}
 	if m.menuRoot != root {
 		return
 	}
+	ui.ContextMenu(c, more, func(menu *ui.MenuItems) {
+		m.rootMenuItems(c, menu, root)
+	})
 	ui.Menu(c, more, &m.menuOpen, func(menu *ui.MenuItems) {
-		if menu.Item("新建请求").Icon(IconPlus).Clicked() {
-			c.After(func() { m.createRequestIn(root) })
-		}
-		if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
-			c.After(func() { m.createDocIn(root) })
-		}
-		if menu.Item("新建分组").Icon(IconFolderOpen).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.openNewFolderIn("")
-			})
-		}
-		if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.openCurlImport("")
-			})
-		}
-		menu.Separator()
-		if menu.Item("运行集合…").Icon(IconSend).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.openRunner()
-			})
-		}
-		if menu.Item("导出 Markdown…").Icon(IconImport).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.openExport("md")
-			})
-		}
-		if menu.Item("导出 HTML…").Icon(IconGlobe).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.openExport("html")
-			})
-		}
-		if menu.Item("导出集合包…").Icon(IconImport).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.exportCollection("bundle")
-			})
-		}
-		if menu.Item("导出 OpenAPI…").Icon(IconGlobe).Clicked() {
-			c.After(func() {
-				if m.active != root && root >= 0 && root < len(m.roots) {
-					m.activateRoot(root)
-				}
-				m.exportCollection("openapi")
-			})
-		}
-		menu.Separator()
-		closeItem := menu.Item("关闭集合")
-		if len(m.roots) <= 1 {
-			closeItem.Disabled(true)
-		}
-		if closeItem.Clicked() {
-			c.After(func() { m.closeRoot(root) })
-		}
+		m.rootMenuItems(c, menu, root)
 	})
 }
 
@@ -577,10 +506,7 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	})
 	if more.Clicked() {
 		c.After(func() {
-			// 反向互斥：请求行菜单打开时把集合菜单的 root 标记清掉。
-			m.menuRoot = -1
-			m.menuEntry = entry.File
-			m.menuOpen = true
+			m.openTreeMenu(-1, entry.File, "")
 		})
 	}
 	if m.menuEntry == entry.File {
@@ -594,6 +520,81 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	ui.ContextMenu(c, more, func(menu *ui.MenuItems) {
 		m.entryMenuItems(c, menu, entry)
 	})
+}
+
+// rootMenuItems 是集合根菜单项的唯一来源：行尾「⋯」点击与右键「⋯」共用。
+func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
+	if menu.Item("新建请求").Icon(IconPlus).Clicked() {
+		c.After(func() { m.createRequestIn(root) })
+	}
+	if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
+		c.After(func() { m.createDocIn(root) })
+	}
+	if menu.Item("新建分组").Icon(IconFolderOpen).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openNewFolderIn("")
+		})
+	}
+	if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openCurlImport("")
+		})
+	}
+	menu.Separator()
+	if menu.Item("运行集合…").Icon(IconSend).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openRunner()
+		})
+	}
+	if menu.Item("导出 Markdown…").Icon(IconImport).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openExport("md")
+		})
+	}
+	if menu.Item("导出 HTML…").Icon(IconGlobe).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openExport("html")
+		})
+	}
+	if menu.Item("导出集合包…").Icon(IconImport).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.exportCollection("bundle")
+		})
+	}
+	if menu.Item("导出 OpenAPI…").Icon(IconGlobe).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.exportCollection("openapi")
+		})
+	}
+	menu.Separator()
+	closeItem := menu.Item("关闭集合")
+	if len(m.roots) <= 1 {
+		closeItem.Disabled(true)
+	}
+	if closeItem.Clicked() {
+		c.After(func() { m.closeRoot(root) })
+	}
 }
 
 // entryMenuItems 是请求 / 文档行菜单的唯一来源：行尾「⋯」点击与右键「⋯」共用。
@@ -1089,6 +1090,16 @@ func (m *Model) followMovedTab(srcRoot, dstRoot int, oldRel, newRel string) {
 	}
 }
 
+// openTreeMenu 是树里三种菜单（集合 / 条目 / 分组）唯一的打开入口。
+// 三者共用一个 menuOpen，各自的「我是谁」标记必须在这里一起清掉，
+// 否则残留的那个也会认为自己开着，两个 ui.Menu 同时画出来（叠加）。
+func (m *Model) openTreeMenu(root int, entryFile, folderKey string) {
+	m.menuRoot = root
+	m.menuEntry = entryFile
+	m.menuFolder = folderKey
+	m.menuOpen = true
+}
+
 // folderRow 是分组行：名字 + 行尾「⋯」。
 // 菜单项与右键完全一致 —— 右键不够显眼，行尾按钮才是主要入口。
 func (m *Model) folderRow(c ui.C, row *treeRow, i int) {
@@ -1098,7 +1109,7 @@ func (m *Model) folderRow(c ui.C, row *treeRow, i int) {
 		hovered = canvas.Hovered()
 	}
 	key := row.key
-	name := m.treeTooltip(c, ui.Text(c, row.name).FontSize(fs(13)).Ellipsis().LabelFor(m.tree.RowID(i)), row)
+	m.treeTooltip(c, ui.Text(c, row.name).FontSize(fs(13)).Ellipsis().LabelFor(m.tree.RowID(i)), row)
 	ui.Spacer(c)
 	// 和条目行完全一套写法：行尾「⋯」一直声明、靠 Opacity 控制可见性。
 	// （之前误以为分组行不生效，其实是截图截到了另一个旧实例的窗口。）
@@ -1113,17 +1124,15 @@ func (m *Model) folderRow(c ui.C, row *treeRow, i int) {
 		ui.Icon(c, IconEllipsis).Size(px(14), px(14)).Color(m.theme.MutedForeground).StateFrom(more)
 	})
 	if more.Clicked() {
-		c.After(func() {
-			m.menuFolder = key
-			m.menuOpen = true
-		})
+		c.After(func() { m.openTreeMenu(-1, "", key) })
 	}
 	if m.menuFolder == key {
 		ui.Menu(c, more, &m.menuOpen, func(menu *ui.MenuItems) {
 			m.folderMenuItems(c, menu, row, folder)
 		})
 	}
-	ui.ContextMenu(c, name, func(menu *ui.MenuItems) {
+	// 右键同样只认「⋯」：挂在行名上会在鼠标处另弹一个，和「⋯」的菜单叠起来。
+	ui.ContextMenu(c, more, func(menu *ui.MenuItems) {
 		m.folderMenuItems(c, menu, row, folder)
 	})
 }
