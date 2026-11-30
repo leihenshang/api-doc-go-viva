@@ -13,11 +13,15 @@ package syncengine
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 
+	"fmt"
+
 	"github.com/google/uuid"
-	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
 	collection "github.com/leihenshang/api-doc-go-share/collection"
+	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"github.com/leihenshang/api-doc-go-viva/internal/index"
 )
 
@@ -176,3 +180,46 @@ type (
 
 // NewUID 生成条目身份（UUID v4）。新建条目时要写进文件 meta.uid。
 func NewUID() string { return uuid.NewString() }
+
+// ---- 任务 3：把 explorer 的包级函数包成 engine 需要的形状 ----
+
+// SaveDefaults 写集合的默认值（engine 的 defaults.go 用）。
+// viva 的 explorer 是包级函数 + 目录参数，Wails 版是集合对象的方法，这里转一次。
+func SaveDefaults(col *explorer.Collection, def collection.Defaults) error {
+	if col == nil {
+		return fmt.Errorf("集合未打开")
+	}
+	return explorer.SaveDefaults(col.Dir, def)
+}
+
+// ---- 任务 5：从 Markdown 提取图片 URL ----
+
+// DocImageURLs 提取文档正文里的图片地址（Markdown ![]() 与 HTML <img src>）。
+// 两种写法都要覆盖，否则 HTML 图片既不会被离线镜像，也不会在同步时本地化/服务端化。
+func DocImageURLs(content string) []string {
+	var out []string
+	for _, m := range imageURLPattern.FindAllStringSubmatch(content, -1) {
+		u := m[1]
+		if u == "" && len(m) > 2 {
+			u = m[2]
+		}
+		u = strings.TrimSpace(u)
+		// 去掉可选的 <…> 包裹：后面的下载/改写都按纯 URL 匹配。
+		if strings.HasPrefix(u, "<") {
+			if i := strings.Index(u, ">"); i > 0 {
+				u = u[1:i]
+			}
+		}
+		// 去掉 "title"：Markdown 允许 ![a](url "标题")，不裁掉会整条匹配失败。
+		if i := strings.IndexAny(u, " \t\n"); i > 0 {
+			u = u[:i]
+		}
+		if u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// imageURLPattern 匹配 Markdown 的 ![](...) 与 HTML 的 <img src="...">。
+var imageURLPattern = regexp.MustCompile(`!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["']([^"']+)["']`)
