@@ -10,6 +10,12 @@ import (
 
 // writeSyncCollection 造一个最小集合：清单 + 一条带 uid 的请求 + 一个带 uid 的分组。
 func writeSyncCollection(t *testing.T) string {
+	return writeSyncCollectionUID(t, "uid-users", "uid-login")
+}
+
+// writeSyncCollectionUID 指定 uid：真服务端联调要每次用新 uid，否则重复推同一个条目
+// 会拿 base_rev=0 去撞服务端已有版本，稳定地报 conflict。
+func writeSyncCollectionUID(t *testing.T, folderUID, requestUID string) string {
 	t.Helper()
 	dir := t.TempDir()
 	must := func(rel, body string) {
@@ -27,12 +33,13 @@ func writeSyncCollection(t *testing.T) string {
   type: http
   seq: 1
 meta:
-  uid: uid-login
+  uid: `+requestUID+`
+
 http:
   method: POST
   url: http://example.invalid/api/login
 `)
-	must("users/folder.yml", "info:\n  name: users\n  seq: 1\nmeta:\n  uid: uid-users\n")
+	must("users/folder.yml", "info:\n  name: users\n  seq: 1\nmeta:\n  uid: "+folderUID+"\n")
 	return dir
 }
 
