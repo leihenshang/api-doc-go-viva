@@ -1813,7 +1813,8 @@ func (m *Model) settingsSync(c ui.C) {
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
 		formLabel(c, "访问令牌")
-		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴 PAT 或登录令牌").Width(px(260))
+		// 这一行还有「拉项目」按钮：输入框收窄，否则表单行超宽会把标签压成「访」。
+		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴 PAT 或登录令牌").Width(px(180))
 		if ui.Button(c, "拉项目").Outline().Small().Clicked() {
 			c.After(m.fetchSyncProjects)
 		}
