@@ -1214,66 +1214,13 @@ func (m *Model) mockDialog(c ui.C) {
 				ui.Spacer(c)
 			})
 			ui.Divider(c)
-			ui.Text(c, "集合（每台的开关只影响它自己的路由）").FontSize(fs(11)).Muted()
-			collections := m.mockCollections()
-			if len(collections) == 0 {
-				ui.Text(c, "还没有可用集合：打开一个集合后这里会列出来。").FontSize(fs(11)).Muted()
-			}
-			for _, item := range collections {
-				entry := item
-				on := entry.Enabled
-				ui.Row(c).FillWidth().Gap(px(8)).PadY(px(2)).Items(ui.Center).Children(func() {
-					if ui.Switch(c, &on, "启用 "+entry.Name).Changed() {
-						dir, next := entry.Dir, on
-						c.After(func() { m.toggleMockCollection(dir, next) })
-					}
-					name := entry.Name
-					if entry.Open {
-						name += "（已打开）"
-					}
-					ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
-					ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
-					count := "0 条"
-					if entry.Routes > 0 {
-						count = strconv.Itoa(entry.Routes) + " 条"
-					}
-					ui.Text(c, count).FontSize(fs(10)).Mono().Muted().Width(px(52))
+			// 路由可能几百条：整段放进滚动区，右侧留出覆盖式滚动条的位置。
+			ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+				ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(8)).Children(func() {
+					m.mockCollectionList(c)
+					m.mockRouteList(c)
 				})
-			}
-			if m.mock.err != "" {
-				ui.Text(c, "启动失败："+m.mock.err).FontSize(fs(11)).Color(c.Theme().Danger)
-			} else if m.mock.running {
-				ui.Text(c, "正在监听 http://"+m.mock.addr+"　路由 "+strconv.Itoa(len(m.mock.routes))+" 条").
-					FontSize(11).Muted().Mono()
-			}
-			ui.Divider(c)
-			ui.Text(c, "路由").FontSize(fs(11)).Muted()
-			if len(m.mock.routes) == 0 {
-				ui.Text(c, "还没有路由：打开一个集合，再在上面给它的开关打开。").FontSize(fs(11)).Muted()
-			}
-			for _, route := range m.mock.routes {
-				item := route
-				ui.Row(c).FillWidth().Gap(px(10)).PadY(px(3)).Items(ui.Center).Children(func() {
-					ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(52)).
-						Color(methodTint(item.Method, m.isLight()))
-					ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis()
-					rule := ""
-					if item.Status > 0 {
-						rule = strconv.Itoa(item.Status)
-					}
-					if item.DelayMS > 0 {
-						rule = strings.TrimSpace(rule + " · " + strconv.Itoa(item.DelayMS) + "ms")
-					}
-					if rule != "" {
-						ui.Text(c, rule).FontSize(fs(10)).Mono().Muted().Width(px(96))
-					}
-					ui.Text(c, item.Name).FontSize(fs(10)).Muted().Width(px(150)).Ellipsis()
-					if ui.Button(c, "规则 "+item.Name).Ghost().XSmall().Icon(IconSliders).Clicked() {
-						file := item.File
-						c.After(func() { m.openMockRule(file) })
-					}
-				})
-			}
+			})
 		})
 	}, func() {
 		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
@@ -1285,6 +1232,75 @@ func (m *Model) mockDialog(c ui.C) {
 			}
 		})
 	})
+}
+
+// mockCollectionList 画 Mock 弹窗里的集合开关区。
+func (m *Model) mockCollectionList(c ui.C) {
+	ui.Text(c, "集合（每台的开关只影响它自己的路由）").FontSize(fs(11)).Muted()
+	collections := m.mockCollections()
+	if len(collections) == 0 {
+		ui.Text(c, "还没有可用集合：打开一个集合后这里会列出来。").FontSize(fs(11)).Muted()
+	}
+	for _, item := range collections {
+		entry := item
+		on := entry.Enabled
+		ui.Row(c).FillWidth().Gap(px(8)).PadY(px(2)).Items(ui.Center).Children(func() {
+			if ui.Switch(c, &on, "启用 "+entry.Name).Changed() {
+				dir, next := entry.Dir, on
+				c.After(func() { m.toggleMockCollection(dir, next) })
+			}
+			name := entry.Name
+			if entry.Open {
+				name += "（已打开）"
+			}
+			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
+			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
+			count := "0 条"
+			if entry.Routes > 0 {
+				count = strconv.Itoa(entry.Routes) + " 条"
+			}
+			ui.Text(c, count).FontSize(fs(10)).Mono().Muted().Width(px(52))
+		})
+	}
+}
+
+// mockRouteList 画运行状态与全部桩路由。条数可能上百，调用方已把它放进滚动区，
+// 所以这里只管往下一行行声明，不再自己撑高度。
+func (m *Model) mockRouteList(c ui.C) {
+	if m.mock.err != "" {
+		ui.Text(c, "启动失败："+m.mock.err).FontSize(fs(11)).Color(c.Theme().Danger)
+	} else if m.mock.running {
+		ui.Text(c, "正在监听 http://"+m.mock.addr+"　路由 "+strconv.Itoa(len(m.mock.routes))+" 条").
+			FontSize(11).Muted().Mono()
+	}
+	ui.Divider(c)
+	ui.Text(c, "路由").FontSize(fs(11)).Muted()
+	if len(m.mock.routes) == 0 {
+		ui.Text(c, "还没有路由：打开一个集合，再在上面给它的开关打开。").FontSize(fs(11)).Muted()
+	}
+	for _, route := range m.mock.routes {
+		item := route
+		ui.Row(c).FillWidth().Gap(px(10)).PadY(px(3)).Items(ui.Center).Children(func() {
+			ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(52)).
+				Color(methodTint(item.Method, m.isLight()))
+			ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis()
+			rule := ""
+			if item.Status > 0 {
+				rule = strconv.Itoa(item.Status)
+			}
+			if item.DelayMS > 0 {
+				rule = strings.TrimSpace(rule + " · " + strconv.Itoa(item.DelayMS) + "ms")
+			}
+			if rule != "" {
+				ui.Text(c, rule).FontSize(fs(10)).Mono().Muted().Width(px(96))
+			}
+			ui.Text(c, item.Name).FontSize(fs(10)).Muted().Width(px(150)).Ellipsis()
+			if ui.Button(c, "规则 "+item.Name).Ghost().XSmall().Icon(IconSliders).Clicked() {
+				file := item.File
+				c.After(func() { m.openMockRule(file) })
+			}
+		})
+	}
 }
 
 // importDialog 是「导入集合」：Postman（v1 / v2）、Insomnia、OpenAPI（JSON / YAML）、

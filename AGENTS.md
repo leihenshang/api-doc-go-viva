@@ -60,6 +60,12 @@ for d in .claude .agents; do install -m 444 "$SRC/SKILL.md" "$SRC/recipes.md" "$
   否则右端文字与右对齐按钮被压住。留白是固定值，滚动条显隐时布局不跳。
   现在三处：MCP 面板、命令面板、文档预览；新增带条子的滚动区照此办。回归用例
   `TestMCPContentKeepsClearOfScrollbar`。
+- **列表内容多必须考虑溢出**：弹窗与面板里凡是「条数不可控」的列表（mock 路由、历史、搜索命中、
+  集合条目、命令面板结果…），一律套滚动区，不许让内容撑破弹窗底边或压住底部按钮。标准写法：
+  `ui.Scroll(c).Grow(1).FillWidth().Scrollbars()` + 内层
+  `ui.Column(c).FillWidth().PadRight(px(scrollbarGutter))`，固定行（地址、搜索框、标题）留在滚动区外。
+  条数到几百上千条时，再按需叠「分批渲染 + 触底加载 / 分页」，但**先把滚动条接上**是先决条件 ——
+  溢出属于缺陷，不是「内容太多」的借口。参考实现：`mockDialog` 的 `mockCollectionList` / `mockRouteList`。
 - **GUI 验证必须用软件 Vulkan**：`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json bin/dev start`。
   硬件 Vulkan 会和 IDE 的 Electron GPU 进程抢同一块 AMD 卡，把 IDE 一起带崩（SIGTRAP）。
   取证步骤同见该文档。
