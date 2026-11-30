@@ -53,8 +53,7 @@ func (m *Model) overviewPage(c ui.C) {
 			})
 			ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
 				FontSize(11).Muted().Color(theme.MutedForeground)
-			m.overviewFieldMappings(c)
-			m.overviewSync(c)
+			m.overviewManageRow(c)
 			ui.Spacer(c)
 		})
 	})
@@ -193,41 +192,37 @@ type fmRow struct {
 	uid, field, typ, desc string
 }
 
-// overviewFieldMappings 是详情页里的字段字典区块：只读列表 + 入口。
-// 长列表（几十条字段）在这块里最多显示前 6 条，完整编辑走「管理…」弹窗。
-func (m *Model) overviewFieldMappings(c ui.C) {
-	items, err := explorer.ListFieldMappings(m.col.Dir)
+// overviewManageRow 是详情页底部的管理入口：字段字典与同步设置都收进弹窗，
+// 页面上只留按钮 —— 两块都是低频配置，摊在页面上会把详情页拉长。
+func (m *Model) overviewManageRow(c ui.C) {
+	ui.Divider(c)
 	ui.Row(c).FillWidth().Items(ui.Center).Gap(px(8)).Children(func() {
-		ui.Text(c, "字段字典").FontSize(fs(13)).Bold()
-		ui.Text(c, strconv.Itoa(len(items))+" 条").FontSize(fs(11)).Muted()
-		ui.Spacer(c)
-		if ui.Button(c, "管理…").Outline().Small().Clicked() {
+		count := 0
+		if items, err := explorer.ListFieldMappings(m.col.Dir); err == nil {
+			count = len(items)
+		}
+		if ui.Button(c, "字段字典 ("+strconv.Itoa(count)+")").Icon(IconSliders).Outline().Small().Clicked() {
 			c.After(m.openFieldMappings)
 		}
-	})
-	if err != nil {
-		ui.Text(c, "读取失败："+err.Error()).FontSize(fs(11)).Color(c.Theme().Danger).Ellipsis()
-		return
-	}
-	if len(items) == 0 {
-		ui.Text(c, "还没有字段。字段字典用来给接口的返回参数写「字段路径 → 类型 + 说明」。").
-			FontSize(fs(11)).Muted()
-		return
-	}
-	shown := 0
-	for _, item := range items {
-		if shown >= 6 {
-			ui.Text(c, "还有 "+strconv.Itoa(len(items)-shown)+" 条，点「管理…」查看全部").
-				FontSize(fs(10)).Muted()
-			break
+		state, stateHint := m.syncStateOf(m.syncDir())
+		syncButton := ui.Button(c, "同步设置").Icon(IconServer).Outline().Small()
+		if state != syncStateOff {
+			syncButton = syncButton.Tooltip(stateHint)
+			ui.Icon(c, IconServer).Size(px(11), px(11)).Color(m.syncStatusColor(state))
 		}
-		shown++
-		ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
-			ui.Text(c, item.Field).FontSize(fs(11)).Mono().Grow(2).MinWidth(0).Ellipsis()
-			ui.Text(c, item.Type).FontSize(fs(10)).Mono().Muted().Width(px(90)).Ellipsis()
-			ui.Text(c, item.Description).FontSize(fs(10)).Muted().Grow(3).MinWidth(0).Ellipsis()
-		})
-	}
+		if syncButton.Clicked() {
+			c.After(func() {
+				// 先把绑定抄进表单（地址/令牌/方式/口令），否则打开是空壳。
+				m.openSyncSection()
+				m.ui.syncOn = m.syncBindOf().Enabled
+				m.ui.syncDialogOpen = true
+				// 改完标志必须显式重绘：只在 c.After 里赋值不会让这一帧重新布局，
+				// 弹窗要等到下次别的原因触发重绘才出现（表现就是「点了没反应」）。
+				m.invalidator.Invalidate()
+			})
+		}
+		ui.Spacer(c)
+	})
 }
 
 // openFieldMappings 打开编辑弹窗：把现有条目抄进可编辑的行。
@@ -344,39 +339,6 @@ func (m *Model) removeFieldMappingRow(index int) {
 	}
 	m.ui.fmRows = append(m.ui.fmRows[:index], m.ui.fmRows[index+1:]...)
 	m.invalidator.Invalidate()
-}
-
-// overviewSync 是详情页里的「服务端同步」区块：只显示状态与摘要，配置走弹窗。
-//
-// 同步是**集合级**的（一个集合绑一个服务端项目），所以入口在集合详情页而不是应用设置。
-func (m *Model) overviewSync(c ui.C) {
-	m.loadSyncFormFor(m.col.Dir)
-	bind := m.syncBindOf()
-	state, stateHint := m.syncStateOf(m.col.Dir)
-
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(px(8)).Children(func() {
-		ui.Text(c, "服务端同步").FontSize(fs(13)).Bold()
-		if state != syncStateOff {
-			ui.Icon(c, IconServer).Size(px(13), px(13)).Color(m.syncStatusColor(state))
-		}
-		ui.Spacer(c)
-		if ui.Button(c, "同步设置…").Outline().Small().Clicked() {
-			c.After(func() {
-				m.ui.syncOn = bind.Enabled
-				m.ui.syncDialogOpen = true
-			})
-		}
-	})
-	// 摘要：一行说清「连哪个项目、上次什么时候、结果怎样」。
-	summary := stateHint
-	if bind.Linked && bind.ProjectID > 0 {
-		summary = "#" + strconv.FormatUint(bind.ProjectID, 10) + " · " + stateHint
-		if bind.LastSyncAt > 0 {
-			summary += " · 上次 " + humanAgo(bind.LastSyncAt)
-		}
-	}
-	ui.Text(c, summary).FontSize(fs(11)).Muted().Ellipsis().MinWidth(0)
-	m.overviewSyncLog(c)
 }
 
 // humanAgo 把 Unix 秒变成「3 分钟前」这种相对时间（够用即可，不求精确）。

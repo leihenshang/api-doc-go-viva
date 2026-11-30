@@ -1958,6 +1958,20 @@ func (m *Model) syncDialog(c ui.C) {
 				})
 				ui.Divider(c)
 
+				// 状态与历史都放在弹窗里展示（详情页只留按钮）。
+				state, stateHint := m.syncStateOf(m.syncDir())
+				ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+					if state != syncStateOff {
+						ui.Icon(c, IconServer).Size(px(12), px(12)).Color(m.syncStatusColor(state))
+					}
+					line := stateHint
+					if bind.LastSyncAt > 0 {
+						line += " · 上次 " + humanAgo(bind.LastSyncAt)
+					}
+					ui.Text(c, line).FontSize(fs(11)).Muted().Grow(1).MinWidth(0).Ellipsis()
+				})
+				ui.Divider(c)
+
 				ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
 					formLabel(c, "服务端")
 					ui.TextField(c, &m.ui.syncURL, "服务端地址", "http://127.0.0.1:9090").Width(px(240))
@@ -2028,6 +2042,7 @@ func (m *Model) syncDialog(c ui.C) {
 				if m.ui.syncReport != nil {
 					m.syncReportCard(c, m.ui.syncReport)
 				}
+				m.overviewSyncLog(c)
 			})
 		})
 	}, func() {

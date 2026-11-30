@@ -17,12 +17,12 @@ func TestOverviewFieldMappingsBlock(t *testing.T) {
 	driver := openWindow(t, m)
 	defer driver.Close()
 
-	// 详情页默认就显示这块
+	// 详情页只留按钮（内容在弹窗里）
 	if !shows(driver, "字段字典") {
-		t.Fatalf("详情页没有字段字典区块：%v", painted(driver))
+		t.Fatalf("详情页没有字段字典按钮：%v", painted(driver))
 	}
-	if !shows(driver, "还没有字段") {
-		t.Fatalf("空字典应给出说明：%v", painted(driver))
+	if shows(driver, "还没有字段") {
+		t.Fatalf("详情页不该展示字典内容（应该在弹窗里）")
 	}
 
 	// 打开弹窗并加一行
@@ -43,12 +43,12 @@ func TestOverviewFieldMappingsBlock(t *testing.T) {
 	if len(items) != 1 || items[0].Field != "data.list[].id" || items[0].Type != "string" {
 		t.Fatalf("没落盘：%+v", items)
 	}
-	// 保存后弹窗关闭、详情页能看到这一条
+	// 保存后弹窗关闭，按钮上的条数跟着变
 	if m.ui.fmOpen {
 		t.Fatal("保存后弹窗应关闭")
 	}
-	if !shows(driver, "data.list[].id") {
-		t.Fatalf("详情页没显示新字段：%v", painted(driver))
+	if !shows(driver, "字段字典 (1)") {
+		t.Fatalf("按钮上的条数没更新：%v", painted(driver))
 	}
 }
 

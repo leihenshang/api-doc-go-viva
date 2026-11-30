@@ -209,15 +209,13 @@ func TestSyncStateColorsAndOverviewBlock(t *testing.T) {
 	defer driver.Close()
 	m.overview = true
 	pump(t, driver)
-	for _, want := range []string{"服务端同步", "同步设置…"} {
-		if !shows(driver, want) {
-			t.Fatalf("详情页同步区块缺 %q：%v", want, painted(driver))
-		}
+	// 详情页只留按钮；状态、表单、日志都在弹窗里
+	if !shows(driver, "同步设置") {
+		t.Fatalf("详情页缺「同步设置」按钮：%v", painted(driver))
 	}
-	// 内联表单已经搬进弹窗，详情页不该再有这些
-	for _, gone := range []string{"粘贴令牌", "保存绑定"} {
+	for _, gone := range []string{"粘贴令牌", "保存绑定", "服务端同步"} {
 		if shows(driver, gone) {
-			t.Fatalf("详情页不该再有内联表单项 %q", gone)
+			t.Fatalf("详情页不该再展示 %q（都进弹窗了）", gone)
 		}
 	}
 
@@ -229,5 +227,44 @@ func TestSyncStateColorsAndOverviewBlock(t *testing.T) {
 	}
 	if state, hint := m.syncStateOf(col.Dir); state != syncStateOff || !strings.Contains(hint, "关闭") {
 		t.Fatalf("关掉开关应为 syncStateOff，实际 %d %q", state, hint)
+	}
+}
+
+// 弹窗里要能看到状态摘要与同步日志（详情页只留按钮，展示都收进弹窗）。
+func TestSyncDialogShowsStatusAndLog(t *testing.T) {
+	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(col, "", nil)
+
+	// 绑一个项目并写一条日志
+	m.ui.syncURL = "http://127.0.0.1:9090"
+	m.ui.syncToken = "tok"
+	m.ui.syncProjectID = 5
+	m.saveSyncBind()
+	coll, err := syncengine.OpenCollection(col.Dir)
+	if err != nil {
+		t.Fatalf("OpenCollection: %v", err)
+	}
+	if err := coll.AppendSyncLog("11-30 20:00:00 拉 2 · 推 1 · 冲突 0 · 跳过 0"); err != nil {
+		t.Fatalf("AppendSyncLog: %v", err)
+	}
+	_ = coll.Close()
+
+	driver := openWindow(t, m)
+	defer driver.Close()
+	m.overview = true
+	m.ui.syncOn = true
+	m.ui.syncDialogOpen = true
+	// 改标志要配一次 Invalidate：只赋值不会重新布局（产品代码里也是这个理）。
+	m.invalidator.Invalidate()
+	pump(t, driver)
+
+	for _, want := range []string{"启用同步", "服务端", "令牌", "同步日志", "拉 2 · 推 1"} {
+		if !shows(driver, want) {
+			t.Fatalf("弹窗里缺 %q：%v", want, painted(driver))
+		}
 	}
 }
