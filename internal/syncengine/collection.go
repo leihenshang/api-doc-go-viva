@@ -114,6 +114,16 @@ func (c *Collection) nodes() []index.Node {
 			Hash: ContentHash([]byte(folder.Name + "|" + folder.Dir)),
 		})
 	}
+	// 字段字典：一条一个节点，都挂在 field_mappings.yml 这个文件上。
+	for _, fm := range listFieldMappings(c.Dir) {
+		if fm.UID == "" {
+			continue
+		}
+		out = append(out, index.Node{
+			UID: fm.UID, Type: "field_mapping", Path: explorer.FieldMappingFile,
+			Title: fm.Field, Hash: ContentHash([]byte(fm.Field + "|" + fm.Type + "|" + fm.Description)),
+		})
+	}
 	// 环境与变量：环境一个节点，变量各自一个节点（协议里它们是两类条目）。
 	// uid 都来自环境文件；老集合还没写过 uid 时这里收不进索引 —— 先跑一次「补 uid」
 	// 才会开始同步它们（缺失时跳过，不阻断其它条目）。
@@ -833,11 +843,45 @@ func (c *Collection) RemoveFolder(dir string) error {
 // UpsertGlobal 全局变量：viva 没有全局变量功能。
 func (c *Collection) UpsertGlobal(v Var) (Var, error) { return Var{}, ErrUnsupported }
 
-// 字段映射：viva 没有字段映射功能，三个方法都返回 ErrUnsupported。
-//
-//	func (c *Collection) ListFieldMappings() ([]FieldMapping, error)          { return nil, ErrUnsupported }
-//	func (c *Collection) SaveFieldMappings([]FieldMapping) error               { return ErrUnsupported }
-//	func (c *Collection) DeleteFieldMapping(uid string) error                  { return ErrUnsupported }
+// ---- 字段字典（项目级单文件 field_mappings.yml） ----
+
+// ListFieldMappings 读字段字典。
+func (c *Collection) ListFieldMappings() ([]FieldMapping, error) {
+	items, err := explorer.ListFieldMappings(c.Dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FieldMapping, 0, len(items))
+	for _, item := range items {
+		out = append(out, FieldMapping{UID: item.UID, Request: item.Field, Mappings: map[string]string{
+			"type": item.Type, "description": item.Description,
+		}})
+	}
+	return out, nil
+}
+
+// SaveFieldMappings 整份写回字段字典。
+func (c *Collection) SaveFieldMappings(list []FieldMapping) error {
+	items := make([]explorer.FieldMapping, 0, len(list))
+	for _, fm := range list {
+		items = append(items, explorer.FieldMapping{
+			UID: fm.UID, Field: fm.Request,
+			Type: fm.Mappings["type"], Description: fm.Mappings["description"],
+		})
+	}
+	if err := explorer.SaveFieldMappings(c.Dir, items); err != nil {
+		return err
+	}
+	return c.Reload()
+}
+
+// DeleteFieldMapping 按 uid 删一条。
+func (c *Collection) DeleteFieldMapping(uid string) error {
+	if err := explorer.DeleteFieldMapping(c.Dir, uid); err != nil {
+		return err
+	}
+	return c.Reload()
+}
 
 // ---- 内部工具 ----
 
@@ -862,6 +906,15 @@ func (c *Collection) sortedUIDs() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// listFieldMappings 是 explorer 读取的薄包装（字段字典文件不存在时返回空）。
+func listFieldMappings(collectionDir string) []explorer.FieldMapping {
+	items, err := explorer.ListFieldMappings(collectionDir)
+	if err != nil {
+		return nil
+	}
+	return items
 }
 
 // listEnvNames 列出集合里的环境名（environments/*.yml）。

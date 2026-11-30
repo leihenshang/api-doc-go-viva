@@ -230,6 +230,8 @@ func (e *Engine) applyUpsert(it Item, rep *Report) error {
 		return e.applyVarEnv(it, rep)
 	case syncapi.TypeVariable:
 		return e.applyVariable(it, rep)
+	case syncapi.TypeFieldMapping:
+		return e.applyFieldMapping(it, rep)
 	default:
 		// 文档 / 变量 / 示例 / 字段映射：首版不支持，明确记数（不静默丢）。
 		rep.Skipped++
@@ -719,8 +721,29 @@ func (e *Engine) opFor(node index.Node, rep *Report) (Op, bool, error) {
 			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
 		}, true, nil
 
+	case "field_mapping":
+		items, err := explorer.ListFieldMappings(e.Coll.Dir)
+		if err != nil {
+			return Op{}, false, err
+		}
+		for _, item := range items {
+			if item.UID != node.UID {
+				continue
+			}
+			payload := Payload{Field: item.Field, FieldType: item.Type, Description: item.Description}
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				return Op{}, false, err
+			}
+			return Op{
+				OpID: NewUID(), Op: syncapi.OpUpsert, Type: syncapi.TypeFieldMapping,
+				UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
+			}, true, nil
+		}
+		rep.Skipped++
+		return Op{}, false, nil
+
 	default:
-		// 字段映射：viva 没有这个功能。
 		rep.Skipped++
 		return Op{}, false, nil
 	}
@@ -864,4 +887,43 @@ func (e *Engine) findExample(rel string) (explorer.Example, string, error) {
 		}
 	}
 	return explorer.Example{}, "", ErrNotFound
+}
+
+// applyFieldMapping 落地一条字段字典（viva 的字典是整份文件，读-合并-写回）。
+func (e *Engine) applyFieldMapping(it Item, rep *Report) error {
+	var p Payload
+	if err := json.Unmarshal(it.Payload, &p); err != nil {
+		return fmt.Errorf("解析字段字典: %w", err)
+	}
+	if strings.TrimSpace(p.Field) == "" {
+		rep.Skipped++
+		return nil
+	}
+	items, err := explorer.ListFieldMappings(e.Coll.Dir)
+	if err != nil {
+		return err
+	}
+	replaced := false
+	for i := range items {
+		if items[i].UID == it.UID {
+			items[i].Field = p.Field
+			items[i].Type = p.FieldType
+			items[i].Description = p.Description
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		items = append(items, explorer.FieldMapping{
+			UID: it.UID, Field: p.Field, Type: p.FieldType, Description: p.Description,
+		})
+	}
+	if err := explorer.SaveFieldMappings(e.Coll.Dir, items); err != nil {
+		return err
+	}
+	if err := e.Coll.Reload(); err != nil {
+		return err
+	}
+	rep.Pulled++
+	return nil
 }
