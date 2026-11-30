@@ -1,6 +1,9 @@
 package view
 
 import (
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -17,31 +20,138 @@ type mockRuntime struct {
 	routes  []appmock.Route
 }
 
-// mockDirs 是当前打开的全部集合根：桩把它们里面的请求都注册成路由。
+// mockDirs 是启用了桩服务的集合根：只取 settings.MockDirs 里仍然存在的目录。
+// 服务本身与路由都只认这一份清单 —— 开关某台集合就只影响它自己。
 func (m *Model) mockDirs() []string {
-	dirs := make([]string, 0, len(m.roots))
-	for _, root := range m.roots {
-		if root.col == nil || root.col.Dir == "" {
+	dirs := make([]string, 0, len(m.settings.MockDirs))
+	for _, dir := range m.settings.MockDirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
 			continue
 		}
-		dirs = append(dirs, root.col.Dir)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			continue // 目录被删/改名了：跳过，不因为一条坏记录让服务起不来
+		}
+		dirs = append(dirs, dir)
 	}
 	return dirs
 }
 
+// mockCollection 是 Mock 弹窗里的一行：一台可用集合与它的开关状态。
+type mockCollection struct {
+	Dir     string
+	Name    string
+	Open    bool // 当前是否已作为集合根打开
+	Enabled bool // 是否启用了桩服务
+	Routes  int  // 已注册的桩路由条数
+}
+
+// mockCollections 列出所有可用集合：当前打开的根在前，其次是最近打开过的。
+// 去重按目录绝对路径；已经不存在的目录不出现在列表里。
+func (m *Model) mockCollections() []mockCollection {
+	seen := make(map[string]bool, len(m.roots)+len(m.settings.RecentCollections))
+	out := make([]mockCollection, 0, len(m.roots)+len(m.settings.RecentCollections))
+	add := func(dir string, open bool) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || seen[dir] {
+			return
+		}
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return
+		}
+		seen[dir] = true
+		out = append(out, mockCollection{
+			Dir:  dir,
+			Name: filepath.Base(dir),
+			Open: open,
+		})
+	}
+	for _, root := range m.roots {
+		if root.col != nil {
+			add(root.col.Dir, true)
+		}
+	}
+	for _, dir := range m.settings.RecentCollections {
+		add(dir, false)
+	}
+	// 路由条数按集合分组统计：开关切换后界面能立刻看出这台集合贡献了几条。
+	counts := make(map[string]int, len(out))
+	for _, route := range m.mock.routes {
+		counts[route.Dir]++
+	}
+	for i := range out {
+		out[i].Enabled = m.mockOn(out[i].Dir)
+		out[i].Routes = counts[out[i].Dir]
+	}
+	return out
+}
+
+// mockOn 报告某台集合是否启用了桩服务。
+func (m *Model) mockOn(dir string) bool {
+	for _, enabled := range m.settings.MockDirs {
+		if enabled == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// toggleMockCollection 只切换某一台集合的开关，并立即重建路由。
+// 开任意一台就等于开服务；关掉最后一台服务才停。
+func (m *Model) toggleMockCollection(dir string, on bool) {
+	next := make([]string, 0, len(m.settings.MockDirs)+1)
+	for _, enabled := range m.settings.MockDirs {
+		if enabled == dir {
+			continue
+		}
+		next = append(next, enabled)
+	}
+	if on {
+		next = append(next, dir)
+	}
+	sort.Strings(next)
+	m.settings.MockDirs = next
+	m.settings.MockEnabled = len(next) > 0
+	_ = settings.Save(m.settings)
+	m.restartMock()
+}
+
 // startMock 按当前偏好启动（或重启）桩服务；未启用时只清掉运行状态。
 func (m *Model) startMock() {
+	m.migrateMockDirs()
 	m.stopMock()
-	if !m.settings.MockEnabled {
+	dirs := m.mockDirs()
+	if !m.settings.MockEnabled || len(dirs) == 0 {
 		return
 	}
-	server, err := appmock.Start(m.settings.MockAddr, m.mockDirs(), nil)
+	server, err := appmock.Start(m.settings.MockAddr, dirs, nil)
 	if err != nil {
 		m.mock = mockRuntime{err: err.Error()}
 		return
 	}
 	m.mockServer = server
 	m.mock = mockRuntime{running: true, addr: server.Addr(), routes: server.Routes()}
+}
+
+// migrateMockDirs 处理老配置：早期只有全局 MockEnabled、没有按集合的 MockDirs。
+// 升级后不能因为缺了清单就让桩服务静默不跑 —— 按当时打开的集合全开一次并落盘。
+func (m *Model) migrateMockDirs() {
+	if !m.settings.MockEnabled || len(m.settings.MockDirs) > 0 {
+		return
+	}
+	dirs := make([]string, 0, len(m.roots))
+	for _, root := range m.roots {
+		if root.col != nil && root.col.Dir != "" {
+			dirs = append(dirs, root.col.Dir)
+		}
+	}
+	if len(dirs) == 0 {
+		return
+	}
+	sort.Strings(dirs)
+	m.settings.MockDirs = dirs
+	_ = settings.Save(m.settings)
 }
 
 // stopMock 关掉桩服务（没启动过也安全）。
@@ -79,10 +189,6 @@ func (m *Model) applyMockEdits() {
 		m.settings.MockAddr = addr
 		changed = true
 	}
-	if m.ui.mockOn != m.settings.MockEnabled {
-		m.settings.MockEnabled = m.ui.mockOn
-		changed = true
-	}
 	if changed {
 		_ = settings.Save(m.settings)
 	}
@@ -97,7 +203,7 @@ func (m *Model) mockLabel() (label, hint string) {
 	case m.mock.err != "":
 		return "Mock 出错", "桩服务启动失败：" + m.mock.err
 	default:
-		return "Mock 未启用", "本地桩服务未启用（在 Mock 弹窗里打开）"
+		return "Mock 未启用", "本地桩服务未启用（在 Mock 弹窗里给集合打开开关）"
 	}
 }
 
@@ -158,7 +264,6 @@ func (m *Model) saveMockRule() {
 // openMock 打开 Mock 弹窗：每次打开都把当前偏好抄进表单。
 func (m *Model) openMock() {
 	m.ui.mockOpen = true
-	m.ui.mockOn = m.settings.MockEnabled
 	m.ui.mockAddrText = m.settings.MockAddr
 	m.invalidator.Invalidate()
 }

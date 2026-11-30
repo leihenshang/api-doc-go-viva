@@ -86,10 +86,12 @@ func ApplyRule(file *collection.RequestFile, rule Rule) {
 
 // Route 是一条桩路由，界面用它列出「现在能打到哪些地址」。
 type Route struct {
-	Method  string `json:"method"`
-	Path    string `json:"path"`
-	Name    string `json:"name"`
-	File    string `json:"file"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+	File   string `json:"file"`
+	// Dir 是这条路由来自哪个集合根：界面按集合分组，切换开关时也只影响这一组。
+	Dir     string `json:"dir,omitempty"`
 	Status  int    `json:"status,omitempty"`
 	DelayMS int    `json:"delayMs,omitempty"`
 }
@@ -271,7 +273,7 @@ func Build(dirs []string) ([]Route, map[string]string, map[string]Rule) {
 				rules[key] = rule
 			}
 			routes = append(routes, Route{
-				Method: method, Path: path, Name: entry.Name, File: entry.File,
+				Method: method, Path: path, Name: entry.Name, File: entry.File, Dir: dir,
 				Status: rule.Status, DelayMS: rule.DelayMS,
 			})
 		}

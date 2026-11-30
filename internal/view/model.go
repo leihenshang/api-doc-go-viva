@@ -397,7 +397,6 @@ type workspaceUI struct {
 
 	// Mock 弹窗：开关与监听地址。
 	mockOpen     bool
-	mockOn       bool
 	mockAddrText string
 
 	// Mock 单条规则弹窗：状态码 / 延迟 / 覆盖响应体。

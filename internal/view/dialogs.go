@@ -1206,18 +1206,40 @@ func (m *Model) runnerDialog(c ui.C) {
 func (m *Model) mockDialog(c ui.C) {
 	ui.Modal(c, &m.ui.mockOpen, "本地 Mock 服务", ui.ModalSpec{Width: px(760), Height: px(560)}, func() {
 		ui.Column(c).FillWidth().Height(px(460)).Gap(px(8)).Children(func() {
-			ui.Text(c, "按当前打开集合里的请求假回复：方法与路径取自请求文件，"+
-				"响应体按请求体字段表生成示例值（没字段表就回 {\"mock\":true}）。").FontSize(fs(11)).Muted()
+			ui.Text(c, "按启用的集合假回复：方法与路径取自请求文件，响应体按请求体字段表生成示例值"+
+				"（没字段表就回 {\"mock\":true}）。开关即时生效，只影响对应集合。").FontSize(fs(11)).Muted()
 			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 				formLabel(c, "监听地址")
 				ui.TextField(c, &m.ui.mockAddrText, "监听地址", settings.DefaultMockAddr).Width(px(220))
 				ui.Spacer(c)
 			})
-			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-				formLabel(c, "启用服务")
-				ui.Switch(c, &m.ui.mockOn, "启用本地桩服务")
-				ui.Spacer(c)
-			})
+			ui.Divider(c)
+			ui.Text(c, "集合（每台的开关只影响它自己的路由）").FontSize(fs(11)).Muted()
+			collections := m.mockCollections()
+			if len(collections) == 0 {
+				ui.Text(c, "还没有可用集合：打开一个集合后这里会列出来。").FontSize(fs(11)).Muted()
+			}
+			for _, item := range collections {
+				entry := item
+				on := entry.Enabled
+				ui.Row(c).FillWidth().Gap(px(8)).PadY(px(2)).Items(ui.Center).Children(func() {
+					if ui.Switch(c, &on, "启用 "+entry.Name).Changed() {
+						dir, next := entry.Dir, on
+						c.After(func() { m.toggleMockCollection(dir, next) })
+					}
+					name := entry.Name
+					if entry.Open {
+						name += "（已打开）"
+					}
+					ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
+					ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
+					count := "0 条"
+					if entry.Routes > 0 {
+						count = strconv.Itoa(entry.Routes) + " 条"
+					}
+					ui.Text(c, count).FontSize(fs(10)).Mono().Muted().Width(px(52))
+				})
+			}
 			if m.mock.err != "" {
 				ui.Text(c, "启动失败："+m.mock.err).FontSize(fs(11)).Color(c.Theme().Danger)
 			} else if m.mock.running {
@@ -1227,7 +1249,7 @@ func (m *Model) mockDialog(c ui.C) {
 			ui.Divider(c)
 			ui.Text(c, "路由").FontSize(fs(11)).Muted()
 			if len(m.mock.routes) == 0 {
-				ui.Text(c, "没有路由：先打开集合（或在上面启用服务）。").FontSize(fs(11)).Muted()
+				ui.Text(c, "还没有路由：打开一个集合，再在上面给它的开关打开。").FontSize(fs(11)).Muted()
 			}
 			for _, route := range m.mock.routes {
 				item := route

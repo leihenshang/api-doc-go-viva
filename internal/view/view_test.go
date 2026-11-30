@@ -2728,6 +2728,7 @@ func TestMockRuleEditsAndServes(t *testing.T) {
 	}
 
 	model.settings.MockEnabled = true
+	model.settings.MockDirs = []string{model.col.Dir} // 桩按集合开关注册路由
 	model.settings.MockAddr = "127.0.0.1:0"
 	model.restartMock()
 	defer model.stopMock()
@@ -3225,7 +3226,8 @@ func TestMockServerFollowsSettings(t *testing.T) {
 	}
 	model := New(col, "", nil)
 	model.settings.MockEnabled = true
-	model.settings.MockAddr = "127.0.0.1:0" // 让系统分配端口，避免和本机别的服务撞
+	model.settings.MockDirs = []string{col.Dir} // 桩按集合开关注册路由
+	model.settings.MockAddr = "127.0.0.1:0"     // 让系统分配端口，避免和本机别的服务撞
 	model.restartMock()
 	defer model.stopMock()
 	if !model.mock.running || model.mock.addr == "" {
@@ -3263,6 +3265,7 @@ func TestMockServerFollowsSettings(t *testing.T) {
 	}
 
 	model.settings.MockEnabled = false
+	model.settings.MockDirs = nil
 	model.restartMock()
 	if model.mock.running {
 		t.Fatal("关掉后桩服务应停止")

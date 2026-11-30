@@ -89,7 +89,11 @@ type Settings struct {
 	MCPGroups []string `json:"mcpGroups,omitempty"`
 	// MCPAllow 是可访问工作区的白名单：出现在列表里 = 授权，Writable 决定写工具能否落盘。
 	MCPAllow []MCPAllowEntry `json:"mcpAllow,omitempty"`
-	// MockEnabled 打开本地桩服务（按当前集合的请求假回复）。
+	// MockDirs 是启用了桩服务的集合根（绝对路径）。每台集合各自开关，
+	// 服务在至少有一个集合启用时运行，路由也只取这些集合。
+	MockDirs []string `json:"mockDirs,omitempty"`
+	// MockEnabled 是服务运行开关的总闸：MockDirs 非空时为真，全部关掉即停。
+	// 保留这个字段是为了兼容老配置（只有它、没有 MockDirs 时按「当前打开的集合」迁移）。
 	MockEnabled bool `json:"mockEnabled,omitempty"`
 	// MockAddr 是桩服务的监听地址，默认只绑回环。
 	MockAddr string `json:"mockAddr,omitempty"`
