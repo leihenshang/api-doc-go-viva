@@ -1205,21 +1205,21 @@ func (m *Model) runnerDialog(c ui.C) {
 // 桩只回示例数据，不转发、不执行脚本，用于前端联调。
 func (m *Model) mockDialog(c ui.C) {
 	ui.Modal(c, &m.ui.mockOpen, "本地 Mock 服务", ui.ModalSpec{Width: px(760), Height: px(560)}, func() {
-		ui.Column(c).FillWidth().Height(px(460)).Gap(px(8)).Children(func() {
-			ui.Text(c, "按启用的集合假回复：方法与路径取自请求文件，响应体按请求体字段表生成示例值"+
-				"（没字段表就回 {\"mock\":true}）。开关即时生效，只影响对应集合。").FontSize(fs(11)).Muted()
-			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-				formLabel(c, "监听地址")
-				ui.TextField(c, &m.ui.mockAddrText, "监听地址", settings.DefaultMockAddr).Width(px(220))
-				ui.Spacer(c)
-			})
-			ui.Divider(c)
-			// 路由可能几百条：整段放进滚动区，右侧留出覆盖式滚动条的位置。
-			ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
-				ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(8)).Children(func() {
-					m.mockCollectionList(c)
-					m.mockRouteList(c)
+		// 整段放进定高滚动区（照 mcpDialog 的写法）：路由几百条时内部滚动，
+		// 而不是把内容撑到弹窗外面压住「关闭/应用」。不能再套一层写死 Height 的 Column ——
+		// 那样滚动区算到 footer 底下去，最后几行会和按钮叠在一起。
+		ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(8)).Children(func() {
+				ui.Text(c, "按启用的集合假回复：方法与路径取自请求文件，响应体按请求体字段表生成示例值"+
+					"（没字段表就回 {\"mock\":true}）。开关即时生效，只影响对应集合。").FontSize(fs(11)).Muted()
+				ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+					formLabel(c, "监听地址")
+					ui.TextField(c, &m.ui.mockAddrText, "监听地址", settings.DefaultMockAddr).Width(px(220))
+					ui.Spacer(c)
 				})
+				ui.Divider(c)
+				m.mockCollectionList(c)
+				m.mockRouteList(c)
 			})
 		})
 	}, func() {
