@@ -48,6 +48,25 @@ SRC="$(go env GOMODCACHE)/github.com/vivaui/viva@$V/docs/skills/building-with-vi
 for d in .claude .agents; do install -m 444 "$SRC/SKILL.md" "$SRC/recipes.md" "$d/skills/building-with-viva/"; done
 ```
 
+## UI 规范（改界面前必读）
+
+细则见 [`doc/UI规范.md`](doc/UI规范.md)（含正反例与参考实现坐标）。三条底线，**不是偏好，是缺陷**：
+
+1. **纵向溢出** —— 内容可能很长（条数不可控的列表、多行说明、字段表）必须能滚：
+   `ui.Scroll(c).Grow(1).FillWidth().Scrollbars()` + 内层 `ui.Column(...).PadRight(px(scrollbarGutter))`。
+   **Modal 里定高一律 `Grow(1)`/`Fill()`，不要手写 `Height(px(N))`** —— 手算的高度算不准时，
+   滚动区会算到 footer 底下，内容压住底部按钮（`mockDialog` 踩过）。
+2. **横向溢出** —— 路径 / URL / 文件名 / 错误信息这类用户数据，必须 `.Ellipsis()` +
+   `Tooltip`（非树结构）或 `LabelFor`（树里的行）；同行文字加 `MinWidth(0)` 才收缩得动。
+   只截断不给看全文，比溢出更恼人。
+3. **Modal 三段结构** —— 内容只放 body（且必须自己套滚动区），按钮只放第六个参数 footer，
+   **不要塞进内容 Column**。`ui.Modal` 的 footer 是必填参数，塞进内容会让按钮跟着滚走。
+
+**强制方式**：`bash scripts/check.sh` 里的 `TestUIRules`（`internal/view/uilint_test.go`）用 AST
+扫这三条，存量违规登记在 `internal/view/uilint_baseline.txt`（只提示不阻塞），
+**基线之外的新增违规直接失败**。修掉一处就从基线删一行，删完即变硬约束。
+确属固定几行的弹窗，在函数上一行写 `// uilint:allow 原因`（空原因视为违规）。
+
 ## 硬规则（违反会 panic 或返工）
 
 - **树键必须带集合根**：`dirKey(rootDir, dir)` / `entryKey(rootDir, file)` / `"root:"+col.Dir`，
@@ -60,12 +79,6 @@ for d in .claude .agents; do install -m 444 "$SRC/SKILL.md" "$SRC/recipes.md" "$
   否则右端文字与右对齐按钮被压住。留白是固定值，滚动条显隐时布局不跳。
   现在三处：MCP 面板、命令面板、文档预览；新增带条子的滚动区照此办。回归用例
   `TestMCPContentKeepsClearOfScrollbar`。
-- **列表内容多必须考虑溢出**：弹窗与面板里凡是「条数不可控」的列表（mock 路由、历史、搜索命中、
-  集合条目、命令面板结果…），一律套滚动区，不许让内容撑破弹窗底边或压住底部按钮。标准写法：
-  `ui.Scroll(c).Grow(1).FillWidth().Scrollbars()` + 内层
-  `ui.Column(c).FillWidth().PadRight(px(scrollbarGutter))`，固定行（地址、搜索框、标题）留在滚动区外。
-  条数到几百上千条时，再按需叠「分批渲染 + 触底加载 / 分页」，但**先把滚动条接上**是先决条件 ——
-  溢出属于缺陷，不是「内容太多」的借口。参考实现：`mockDialog` 的 `mockCollectionList` / `mockRouteList`。
 - **GUI 验证必须用软件 Vulkan**：`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json bin/dev start`。
   硬件 Vulkan 会和 IDE 的 Electron GPU 进程抢同一块 AMD 卡，把 IDE 一起带崩（SIGTRAP）。
   取证步骤同见该文档。
