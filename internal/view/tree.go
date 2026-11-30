@@ -550,12 +550,13 @@ func entryMenuVisible(rowHovered, buttonHovered, menuOpen bool) bool {
 	return menuOpen || rowHovered || buttonHovered
 }
 
-// entryRow 是请求 / gRPC / 文档：方法色块 + 名称，右键菜单沿用集合树的操作。
+// entryRow 是请求 / gRPC / 文档：方法色块 + 名称；右键与行尾「⋯」共用一套菜单，
+// 菜单只挂在「⋯」上，避免在鼠标处另弹一个把两个菜单叠起来。
 func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	entry := row.entry
 	ui.Text(c, methodText(entry)).FontSize(fs(11)).Mono().Bold().Width(px(46)).
 		Color(entryTint(&m.theme, entry, m.isLight()))
-	name := m.treeTooltip(c, ui.Text(c, entry.Name).FontSize(fs(13)).Ellipsis().LabelFor(m.tree.RowID(i)), row)
+	m.treeTooltip(c, ui.Text(c, entry.Name).FontSize(fs(13)).Ellipsis().LabelFor(m.tree.RowID(i)), row)
 	// 行尾「···」只在悬停时**看得见**，但它一直声明着：之前是「悬停才声明」，
 	// 指针一移到按钮上，Hovered() 就变成按钮、下一帧按钮消失，指针又落回行上，
 	// 于是按钮反复出现/消失——看上去一闪一闪。入口与右键菜单一致（参考 03）。
@@ -584,35 +585,33 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	}
 	if m.menuEntry == entry.File {
 		ui.Menu(c, more, &m.menuOpen, func(menu *ui.MenuItems) {
-			if menu.Item("新建请求").Icon(IconPlus).Clicked() {
-				m.selectEntryRow(entry.File)
-				m.openNewRequest()
-			}
-			if menu.Item("重命名").Clicked() {
-				m.openRenameEntry(entry)
-			}
-			if menu.Item("删除到回收站").Icon(IconTrash).Destructive().Clicked() {
-				file := entry.File
-				c.After(func() { m.trashEntry(file) })
-			}
+			m.entryMenuItems(c, menu, entry)
 		})
 	}
-	ui.ContextMenu(c, name, func(menu *ui.MenuItems) {
-		if menu.Item("新建请求").Icon(IconPlus).Clicked() {
-			m.selectEntryRow(entry.File)
-			m.openNewRequest()
-		}
-		if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
-			c.After(m.createDoc)
-		}
-		if menu.Item("重命名").Clicked() {
-			m.openRenameEntry(entry)
-		}
-		if menu.Item("删除到回收站").Icon(IconTrash).Destructive().Clicked() {
-			file := entry.File
-			c.After(func() { m.trashEntry(file) })
-		}
+	// 不再在整行上挂 ContextMenu：那样右键会在鼠标处弹一个菜单，与「⋯」的菜单
+	// 同时存在就叠在一起（两个 ui.Menu 各自认为自己是开的）。右键改成只认「⋯」，
+	// 菜单永远落在那一个位置。
+	ui.ContextMenu(c, more, func(menu *ui.MenuItems) {
+		m.entryMenuItems(c, menu, entry)
 	})
+}
+
+// entryMenuItems 是请求 / 文档行菜单的唯一来源：行尾「⋯」点击与右键「⋯」共用。
+func (m *Model) entryMenuItems(c ui.C, menu *ui.MenuItems, entry *explorer.Entry) {
+	if menu.Item("新建请求").Icon(IconPlus).Clicked() {
+		m.selectEntryRow(entry.File)
+		m.openNewRequest()
+	}
+	if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
+		c.After(m.createDoc)
+	}
+	if menu.Item("重命名").Clicked() {
+		m.openRenameEntry(entry)
+	}
+	if menu.Item("删除到回收站").Icon(IconTrash).Destructive().Clicked() {
+		file := entry.File
+		c.After(func() { m.trashEntry(file) })
+	}
 }
 
 // methodText 是树里方法列的短标签。
