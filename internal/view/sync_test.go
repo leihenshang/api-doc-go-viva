@@ -128,3 +128,43 @@ func TestSyncLabelFollowsBind(t *testing.T) {
 		t.Fatalf("绑定后文案应为「已关联」，实际 %q（%s）", label, hint)
 	}
 }
+
+// 只有 auto 会在打开集合后自动跑；manual 等用户点，mirror 由用户自己决定何时拉。
+//
+// 这里只测纯判断 shouldAutoSync：真触发会起后台 goroutine 写 .sync/，与 t.TempDir 的
+// 清理竞争（第一次写成「跑一遍看 token 填没填」，就因为这个报 directory not empty）。
+func TestShouldAutoSyncOnlyForAuto(t *testing.T) {
+	cases := []struct {
+		mode string
+		want bool
+	}{
+		{syncengine.ModeAuto, true},
+		{syncengine.ModeManual, false},
+		{syncengine.ModeMirror, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.mode, func(t *testing.T) {
+			col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			m := New(col, "", nil)
+
+			// 没绑定时一律不自动同步
+			if m.shouldAutoSync() {
+				t.Fatal("未绑定时不该自动同步")
+			}
+
+			m.ui.syncURL = "http://127.0.0.1:59999"
+			m.ui.syncToken = "tok"
+			m.ui.syncProjectID = 3
+			m.ui.syncMode = tc.mode
+			m.saveSyncBind()
+
+			if got := m.shouldAutoSync(); got != tc.want {
+				t.Fatalf("%s 模式 shouldAutoSync = %v，期望 %v", tc.mode, got, tc.want)
+			}
+		})
+	}
+}

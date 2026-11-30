@@ -226,3 +226,60 @@ func TestEngineRejectsProtocolMismatch(t *testing.T) {
 		t.Fatalf("协议不匹配应报错，实际 %v", err)
 	}
 }
+
+// 三档模式的行为差异：mirror 只拉不推，auto/manual 都推。
+func TestEngineModeMirrorDoesNotPush(t *testing.T) {
+	srv := fakeSyncServer(t, `{"cursor":5,"items":[],"has_more":false}`)
+	dir := writeSyncCollectionUID(t, "uid-m-"+NewUID()[:8], "uid-r-"+NewUID()[:8])
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	coll, err := OpenCollection(dir)
+	if err != nil {
+		t.Fatalf("OpenCollection: %v", err)
+	}
+	defer func() { _ = coll.Close() }()
+
+	engine, err := NewEngine(coll, BindInfo{
+		Linked: true, ServerURL: srv.URL, ProjectID: 1, Cursor: 5, Mode: ModeMirror,
+	}, "tok")
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	rep, err := engine.RunOne()
+	if err != nil {
+		t.Fatalf("RunOne: %v", err)
+	}
+	if rep.Pushed != 0 {
+		t.Fatalf("镜像模式不该推送，实际 %d", rep.Pushed)
+	}
+	// 本地改动原地保留：条目仍然脏
+	dirty, _ := coll.DirtyNodes()
+	if len(dirty) == 0 {
+		t.Fatal("镜像模式不该把条目标成已同步")
+	}
+}
+
+// auto / manual 都会推（区别在「谁触发」，不在引擎）。
+func TestEngineModeAutoPushes(t *testing.T) {
+	srv := fakeSyncServer(t, `{"cursor":5,"items":[],"has_more":false}`)
+	dir := writeSyncCollectionUID(t, "uid-a-"+NewUID()[:8], "uid-b-"+NewUID()[:8])
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	coll, err := OpenCollection(dir)
+	if err != nil {
+		t.Fatalf("OpenCollection: %v", err)
+	}
+	defer func() { _ = coll.Close() }()
+
+	engine, err := NewEngine(coll, BindInfo{
+		Linked: true, ServerURL: srv.URL, ProjectID: 1, Cursor: 5, Mode: ModeAuto,
+	}, "tok")
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	rep, err := engine.RunOne()
+	if err != nil {
+		t.Fatalf("RunOne: %v", err)
+	}
+	if rep.Pushed == 0 {
+		t.Fatalf("auto 模式应推送，实际 0（errors=%v）", rep.Errors)
+	}
+}

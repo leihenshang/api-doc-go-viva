@@ -220,3 +220,37 @@ func (m *Model) runSyncNow() {
 		m.reloadCollection()
 	}()
 }
+
+// autoSyncIfNeeded 在集合打开后，按同步方式决定要不要自动跑一轮。
+//
+// 只对 auto 生效：manual 等用户点「立即同步」，mirror 由用户自己决定何时拉 ——
+// 自动拉一个只读镜像会把用户正在看的内容突然换掉。
+func (m *Model) autoSyncIfNeeded() {
+	if !m.shouldAutoSync() {
+		return
+	}
+	bind := m.syncBindOf()
+	// 令牌从绑定文件里取（表单里可能还是空的，尤其启动时）。
+	if strings.TrimSpace(m.ui.syncToken) == "" {
+		m.ui.syncToken = bind.Token
+	}
+	if strings.TrimSpace(m.ui.syncToken) == "" {
+		m.ui.syncNote = "集合已关联但本机取不到令牌，自动同步跳过"
+		return
+	}
+	m.runSyncNow()
+}
+
+// shouldAutoSync 是「打开集合后要不要自动跑一轮」的纯判断（无副作用，便于单测）。
+// 只有 auto 成立：manual 等用户点，mirror 由用户自己决定何时拉 —— 自动拉一个只读镜像
+// 会把用户正在看的内容突然换掉。
+func (m *Model) shouldAutoSync() bool {
+	if m.syncDir() == "" {
+		return false
+	}
+	bind := m.syncBindOf()
+	if !bind.Linked || bind.ProjectID == 0 {
+		return false
+	}
+	return syncengine.ModeOf(bind.Mode) == syncengine.ModeAuto
+}

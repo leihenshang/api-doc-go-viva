@@ -1167,6 +1167,9 @@ func (m *Model) AddRoot(col *explorer.Collection) {
 	}
 	m.syncRoot()
 	m.roots = append(m.roots, &rootState{col: col, env: m.settings.Envs[col.Dir]})
+	// 同步方式为 auto 的集合：打开后自动跑一轮（首次接入直接拉全量）。
+	// manual / mirror 不自动跑 —— 前者等用户点，后者由用户自己决定什么时候拉。
+	m.autoSyncIfNeeded()
 	m.persistRoots()
 	m.treeDirty = true
 	m.invalidator.Invalidate()

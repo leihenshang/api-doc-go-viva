@@ -83,6 +83,10 @@ func (e *Engine) RunOne() (*Report, error) {
 		// 拉取触发分页上限：本轮只拉，不推（避免基于半同步状态造冲突）。
 		return rep, nil
 	}
+	// 镜像模式只拉不推：本地改动留在本地（界面上会提示「只读镜像」）。
+	if e.Bind.Mode == ModeMirror {
+		return rep, nil
+	}
 	if err := e.pushDirty(rep); err != nil {
 		return rep, err
 	}
