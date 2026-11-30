@@ -1457,7 +1457,13 @@ func (m *Model) showOutcome(out send.Outcome) {
 	m.statusOK = out.Status < 400
 	m.bodyText = clip(out.Body, 4000)
 	m.tables.respHeaders = out.Headers
-	m.tables.json, m.tables.jsonFolds = parseJSON(out.Body)
+	// 先按 JSON 排，不是 JSON 再试 XML：两者共用同一套 span 管线（着色 / 选择 / 复制 / 查找），
+	// XML 只是没有折叠表（折叠语义不同，见 xmlview.go 的文件头）。
+	if lines, folds := parseJSON(out.Body); lines != nil {
+		m.tables.json, m.tables.jsonFolds = lines, folds
+	} else {
+		m.tables.json, m.tables.jsonFolds = parseXML(out.Body)
+	}
 	m.tables.jsonFolded = make(map[int]bool)
 	if len(out.Missing) > 0 {
 		// 说清楚后果：这些占位符在当前环境里没有定义，发送时按原文（{{名字}}）发出。
