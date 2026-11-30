@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"github.com/leihenshang/api-doc-go-viva/internal/index"
 	"github.com/leihenshang/api-doc-go-viva/internal/remotesync"
 	"github.com/leihenshang/api-doc-go-viva/internal/syncsecrets"
@@ -631,9 +632,89 @@ func (e *Engine) opFor(node index.Node, rep *Report) (Op, bool, error) {
 			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
 		}, true, nil
 
+	case "variable_env":
+		payload := Payload{Name: envNameOfPath(node.Path)}
+		if payload.Name == "" {
+			rep.Skipped++
+			return Op{}, false, nil
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return Op{}, false, err
+		}
+		return Op{
+			OpID: NewUID(), Op: syncapi.OpUpsert, Type: syncapi.TypeVarEnv,
+			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
+		}, true, nil
+
+	case "variable":
+		envName := envNameOfPath(node.Path)
+		file, err := explorer.LoadEnvFile(e.Coll.Dir, envName)
+		if err != nil {
+			return Op{}, false, err
+		}
+		var target *Var
+		for i := range file.Vars {
+			if file.Vars[i].UID == node.UID {
+				target = &file.Vars[i]
+				break
+			}
+		}
+		if target == nil {
+			rep.Skipped++
+			return Op{}, false, nil
+		}
+		value := target.Value
+		// secret 值离开本机前加密（服务端只存密文）；没设口令就不推这个值。
+		if target.Secret {
+			if e.Cipher == nil || !e.Cipher.Enabled() {
+				rep.Skipped++
+				return Op{}, false, nil
+			}
+			enc, _, serr := e.Cipher.Seal(value)
+			if serr != nil {
+				return Op{}, false, serr
+			}
+			value = enc
+		}
+		enabled := target.Enabled
+		payload := Payload{
+			Name: envName, EnvUID: e.folderUIDOf(""), // 占位：环境 uid 由 env 条目自己的推送负责
+			Value: value, Secret: target.Secret, Enabled: &enabled,
+		}
+		if envNode, eerr := e.envNodeUID(envName); eerr == nil {
+			payload.EnvUID = envNode
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return Op{}, false, err
+		}
+		return Op{
+			OpID: NewUID(), Op: syncapi.OpUpsert, Type: syncapi.TypeVariable,
+			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
+		}, true, nil
+
+	case "example":
+		example, apiUID, err := e.findExample(node.Path)
+		if err != nil || apiUID == "" {
+			rep.Skipped++
+			return Op{}, false, nil
+		}
+		payload := Payload{
+			Name: example.Name, APIUID: apiUID, Sample: example.Body,
+			Status: example.Status, Seq: example.Seq,
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return Op{}, false, err
+		}
+		return Op{
+			OpID: NewUID(), Op: syncapi.OpUpsert, Type: syncapi.TypeExample,
+			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
+		}, true, nil
+
 	default:
-		// 变量 / 环境 / 示例：索引目前只收 folder/request/doc，这几类还推不出去。
-		// 要推得先给 index 扩 node 类型（变量的 uid 在环境文件里，示例没有稳定 uid）。
+		// 字段映射：viva 没有这个功能。
 		rep.Skipped++
 		return Op{}, false, nil
 	}
@@ -739,4 +820,42 @@ func joinPath(parts ...string) string {
 		}
 	}
 	return strings.Join(out, "/")
+}
+
+// envNameOfPath 从「environments/dev.yml」取出环境名。
+func envNameOfPath(rel string) string {
+	base := baseName(rel)
+	base = strings.TrimSuffix(base, ".yml")
+	return strings.TrimSpace(base)
+}
+
+// envNodeUID 找某个环境下环境的 uid（变量条目要带 EnvUID 指回去）。
+func (e *Engine) envNodeUID(envName string) (string, error) {
+	nodes, err := e.Coll.db.List()
+	if err != nil {
+		return "", err
+	}
+	want := "environments/" + envName + ".yml"
+	for _, node := range nodes {
+		if node.Type == "variable_env" && node.Path == want {
+			return node.UID, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+// findExample 按示例文件路径反查它的内容与所属请求 uid。
+func (e *Engine) findExample(rel string) (explorer.Example, string, error) {
+	for _, entry := range e.Coll.ex.Entries {
+		if entry.Kind != explorer.KindHTTP {
+			continue
+		}
+		for _, example := range explorer.Examples(e.Coll.Dir, entry.File) {
+			if example.File != rel {
+				continue
+			}
+			return example, entryUID(entry), nil
+		}
+	}
+	return explorer.Example{}, "", ErrNotFound
 }

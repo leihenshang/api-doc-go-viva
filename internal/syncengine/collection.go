@@ -114,7 +114,41 @@ func (c *Collection) nodes() []index.Node {
 			Hash: ContentHash([]byte(folder.Name + "|" + folder.Dir)),
 		})
 	}
+	// 环境与变量：环境一个节点，变量各自一个节点（协议里它们是两类条目）。
+	// uid 都来自环境文件；老集合还没写过 uid 时这里收不进索引 —— 先跑一次「补 uid」
+	// 才会开始同步它们（缺失时跳过，不阻断其它条目）。
+	for _, name := range listEnvNames(c.Dir) {
+		file, err := explorer.LoadEnvFile(c.Dir, name)
+		if err != nil {
+			continue
+		}
+		envPath := "environments/" + name + ".yml"
+		envHash := ContentHash([]byte(name))
+		if file.UID != "" {
+			out = append(out, index.Node{
+				UID: file.UID, Type: "variable_env", Path: envPath, Title: name, Hash: envHash,
+			})
+		}
+		for _, v := range file.Vars {
+			if v.UID == "" {
+				continue
+			}
+			out = append(out, index.Node{
+				UID: v.UID, Type: "variable", Path: envPath, Title: v.Name, Hash: VarHash(v),
+			})
+		}
+	}
 	for _, entry := range c.ex.Entries {
+		// 示例：没有稳定 uid，用相对路径当身份（协议里 example 按 uid 走，路径改名会让它
+		// 变成新条目 —— 接受这个代价，示例改名很少见）。
+		if entry.Kind == explorer.KindHTTP {
+			for _, example := range explorer.Examples(c.Dir, entry.File) {
+				out = append(out, index.Node{
+					UID: example.File, Type: "example", Path: example.File,
+					Title: example.Name, Hash: ContentHash([]byte(example.Body)),
+				})
+			}
+		}
 		uid := entryUID(entry)
 		if uid == "" {
 			continue
@@ -828,6 +862,15 @@ func (c *Collection) sortedUIDs() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// listEnvNames 列出集合里的环境名（environments/*.yml）。
+func listEnvNames(collectionDir string) []string {
+	names, err := explorer.ListEnvs(collectionDir)
+	if err != nil {
+		return nil
+	}
+	return names
 }
 
 // explorerEnvByName 取某个环境现有的变量列表（环境条目与变量条目的合并基础）。

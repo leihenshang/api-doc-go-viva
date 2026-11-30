@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"os"
 	"path/filepath"
 	"strings"
@@ -353,5 +355,64 @@ func TestEnginePullDocsExamplesAndEnvs(t *testing.T) {
 	}
 	if !varFound {
 		t.Fatalf("环境变量没落地：%+v", envs)
+	}
+}
+
+// 环境 / 变量 / 示例都能推出去：索引已扩到这三类节点。
+func TestEnginePushEnvsAndExamples(t *testing.T) {
+	srv := fakeSyncServer(t, `{"cursor":5,"items":[],"has_more":false}`)
+	dir := writeSyncCollectionUID(t, "uid-g-"+NewUID()[:8], "uid-r-"+NewUID()[:8])
+
+	// 造一个带 uid 的环境（环境 + 一个变量）
+	if err := os.MkdirAll(filepath.Join(dir, "environments"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	envBody := "info:\n  name: dev\nuid: uid-env\nvars:\n" +
+		"  - uid: uid-var\n    name: host\n    value: http://dev.local\n    enabled: true\n    secret: false\n"
+	if err := os.WriteFile(filepath.Join(dir, "environments", "dev.yml"), []byte(envBody), 0o644); err != nil {
+		t.Fatalf("写环境: %v", err)
+	}
+	// 造一个示例（挂在 users/login.yml 上）
+	if _, err := explorer.SaveExample(dir, "users/login.yml", explorer.Example{
+		Name: "成功", Status: 200, Body: `{"ok":true}`, Seq: 1,
+	}); err != nil {
+		t.Fatalf("写示例: %v", err)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	coll, err := OpenCollection(dir)
+	if err != nil {
+		t.Fatalf("OpenCollection: %v", err)
+	}
+	defer func() { _ = coll.Close() }()
+
+	// 三类节点都应进索引
+	kinds := map[string]int{}
+	all, _ := coll.db.List()
+	for _, node := range all {
+		kinds[node.Type]++
+	}
+	for _, want := range []string{"variable_env", "variable", "example"} {
+		if kinds[want] == 0 {
+			t.Fatalf("索引里没有 %s 节点：%v", want, kinds)
+		}
+	}
+
+	engine, err := NewEngine(coll, BindInfo{
+		Linked: true, ServerURL: srv.URL, ProjectID: 1, Cursor: 5, Mode: ModeAuto,
+	}, "tok")
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	rep, err := engine.RunOne()
+	if err != nil {
+		t.Fatalf("RunOne: %v", err)
+	}
+	if rep.Skipped != 0 {
+		t.Fatalf("三类都该能推，不该有跳过：skipped=%d errors=%v", rep.Skipped, rep.Errors)
+	}
+	// 分组 + 请求 + 环境 + 变量 + 示例 = 5
+	if rep.Pushed < 5 {
+		t.Fatalf("应至少推 5 条（分组/请求/环境/变量/示例），实际 %d（errors=%v）", rep.Pushed, rep.Errors)
 	}
 }
