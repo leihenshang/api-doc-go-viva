@@ -33,10 +33,12 @@ type Report struct {
 	Conflicts int `json:"conflicts"`
 	Rejected  int `json:"rejected"`
 	// Skipped 是本轮「viva 首版不支持、因此跳过」的条目数（文档/变量/示例/资源）。
-	Skipped int      `json:"skipped,omitempty"`
-	Errors  []string `json:"errors,omitempty"`
-	Cursor  int64    `json:"cursor"`
-	Gap     bool     `json:"gap"`
+	Skipped int `json:"skipped,omitempty"`
+	// Assets 是本轮新下载/上传的文档图片张数（内容寻址，已存在的旧图不计）。
+	Assets int      `json:"assets,omitempty"`
+	Errors []string `json:"errors,omitempty"`
+	Cursor int64    `json:"cursor"`
+	Gap    bool     `json:"gap"`
 }
 
 // Engine 一次同步的执行者。每次同步新建一个，不跨轮复用。
@@ -344,9 +346,10 @@ func (e *Engine) applyDoc(it Item, rep *Report) error {
 	if name == "" {
 		name = "未命名文档"
 	}
+	content := e.localizeContent(p.Content, rep)
 	if doc, err := e.Coll.ReadDoc(it.UID); err == nil {
 		doc.Name = name
-		doc.Content = p.Content
+		doc.Content = content
 		doc.Icon = p.Icon
 		if p.DocSeq != 0 {
 			doc.Seq = p.DocSeq
@@ -365,7 +368,7 @@ func (e *Engine) applyDoc(it Item, rep *Report) error {
 	if err != nil {
 		return err
 	}
-	created.Content = p.Content
+	created.Content = content
 	created.Icon = p.Icon
 	if err := e.Coll.SaveDoc(created); err != nil {
 		return err
@@ -619,7 +622,10 @@ func (e *Engine) opFor(node index.Node, rep *Report) (Op, bool, error) {
 		if err != nil {
 			return Op{}, false, err
 		}
-		payload := Payload{Name: doc.Name, Content: doc.Content, Icon: doc.Icon, DocSeq: doc.Seq}
+		payload := Payload{
+			Name: doc.Name, Content: e.serverizeContent(doc.Content, rep),
+			Icon: doc.Icon, DocSeq: doc.Seq,
+		}
 		if parentUID := e.folderUIDOf(parentPath(node.Path)); parentUID != "" {
 			payload.PID = parentUID
 		}
