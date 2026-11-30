@@ -31,6 +31,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.renameDialog(c)
 	m.defaultsDialog(c)
 	m.historyDialog(c)
+	m.historyClearDialog(c)
 	m.cookieDialog(c)
 	m.reqSettingsDialog(c)
 	m.shortcutsDialog(c)
@@ -137,6 +138,29 @@ func (m *Model) codeDialog(c ui.C) {
 			}
 			if ui.Button(c, "完成").Clicked() {
 				m.codeOpen = false
+			}
+		})
+	})
+}
+
+// historyClearDialog 确认清空请求历史。不可恢复，所以不用 popconfirm 的小气泡，
+// 走独立 Modal：按钮是普通 ui.Button，无头用例可断言，也不会被下面的列表抢点击。
+func (m *Model) historyClearDialog(c ui.C) {
+	ui.Modal(c, &m.ui.historyClearOpen, "清空请求历史", ui.ModalSpec{}, func() {
+		ui.Column(c).FillWidth().Gap(px(10)).Children(func() {
+			ui.Text(c, "本机保存的全部请求历史会被删除。").FontSize(fs(12))
+			ui.Text(c, "只清 history.jsonl，集合文件不动；清完不可恢复。").FontSize(fs(11)).Muted()
+		})
+	}, func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
+			if ui.Button(c, "取消").Clicked() {
+				m.ui.historyClearOpen = false
+			}
+			if ui.Button(c, "清空").Destructive().Clicked() {
+				c.After(func() {
+					m.ui.historyClearOpen = false
+					m.clearHistory()
+				})
 			}
 		})
 	})
@@ -538,21 +562,14 @@ func (m *Model) historyDialog(c ui.C) {
 		// Grow(1) 而不是固定 400 高：固定高会顶到 footer 上，「关闭」按钮正好压在
 		// 列表最后一行（用户看到的就是按钮遮住历史列表）。
 		ui.Column(c).FillWidth().Grow(1).Gap(px(6)).Children(func() {
-			// 与 Cookie 弹窗同一个理由：「清空历史」放行首，popconfirm 的气泡才不越界。
+			// 清空不可恢复：用独立的确认 Modal，不用 popconfirm。
+			// popconfirm 的气泡在「弹窗 + 滚动区」这层叠下按钮接不到点击 —— 实测点「确认清空」
+			// 会穿透到底下的历史行（触发「已复制地址」），所以清空一直没生效。
+			// 框架文档也写了：不可撤销的后果 belongs in AlertDialog；本项目用自建 Modal
+			// 替代 AlertDialog（理由见 deleteFolderDialog 的注释）。
 			ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
-				clearHistory := ui.Button(c, "清空历史").Icon(IconTrash).Outline()
-				if clearHistory.Clicked() {
-					m.historyConfirm.Open()
-				}
-				m.historyConfirm.View(c, clearHistory, popconfirm.Spec{
-					Title:       "清空请求历史？",
-					Description: "只清本机的 history.jsonl（集合文件不动），清完不可恢复。",
-					OkLabel:     "确认清空",
-					CancelLabel: "取消",
-					Danger:      true,
-				})
-				if m.historyConfirm.Confirmed() {
-					c.After(m.clearHistory)
+				if ui.Button(c, "清空历史").Icon(IconTrash).Outline().Clicked() {
+					c.After(func() { m.ui.historyClearOpen = true })
 				}
 				ui.Text(c, "记录只在本机（history.jsonl），不写进集合。").FontSize(11).Muted().Grow(1)
 			})
@@ -589,7 +606,7 @@ func (m *Model) historyDialog(c ui.C) {
 							Radius(c.Theme().Metrics.RadiusControl).
 							Hover(ui.Look{}.Background(c.Theme().Hover)).
 							Hit(ui.ID(c), "历史 "+item.URL).
-							Tooltip(item.URL + "\n点这一行回到那条请求（不在当前集合时复制地址）")
+							Tooltip("点这一行回到那条请求（不在当前集合时复制地址）")
 						row.Children(func() {
 							ui.Text(c, item.Time.Format("01-02 15:04")).FontSize(fs(10)).Mono().Muted().Width(px(76))
 							ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(48)).
@@ -818,8 +835,7 @@ func (m *Model) mcpDialog(c ui.C) {
 						one := row
 						ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
 							ui.Text(c, one.Time.Format("15:04:05")).FontSize(fs(10)).Mono().Muted()
-							ui.Text(c, one.Tool).FontSize(fs(11)).Mono().Ellipsis().
-								Hit(ui.ID(c), "调用工具").Tooltip(one.Tool)
+							ui.Text(c, one.Tool).FontSize(fs(11)).Mono().Ellipsis()
 							if one.Write {
 								ui.Text(c, "写").FontSize(fs(10)).Color(c.Theme().Danger)
 							}
@@ -1260,10 +1276,8 @@ func (m *Model) mockCollectionList(c ui.C) {
 			if entry.Open {
 				name += "（已打开）"
 			}
-			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis().
-				Hit(ui.ID(c), "集合 "+entry.Name).Tooltip(entry.Name)
-			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis().
-				Hit(ui.ID(c), "集合目录 "+entry.Dir).Tooltip(entry.Dir)
+			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
+			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
 			count := "0 条"
 			if entry.Routes > 0 {
 				count = strconv.Itoa(entry.Routes) + " 条"
@@ -1292,8 +1306,7 @@ func (m *Model) mockRouteList(c ui.C) {
 		ui.Row(c).FillWidth().Gap(px(10)).PadY(px(3)).Items(ui.Center).Children(func() {
 			ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(52)).
 				Color(methodTint(item.Method, m.isLight()))
-			ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis().
-				Hit(ui.ID(c), "路由 "+item.Path).Tooltip(item.Path)
+			ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis()
 			rule := ""
 			if item.Status > 0 {
 				rule = strconv.Itoa(item.Status)
@@ -1537,8 +1550,7 @@ func (m *Model) trashDialog(c ui.C) {
 								c.After(func() { m.ui.trashSel[file] = on })
 							}
 							// 路径会很长：省略号 + 悬停看全文，只截断不给看等于没做。
-							ui.Text(c, item.File).FontSize(fs(10)).Mono().Muted().Ellipsis().
-								Hit(ui.ID(c), "回收站文件 "+item.File).Tooltip(item.File)
+							ui.Text(c, item.File).FontSize(fs(10)).Mono().Muted().Ellipsis()
 							ui.Spacer(c)
 							trashFile := item.File
 							if ui.Button(c, "恢复").Small().Clicked() {

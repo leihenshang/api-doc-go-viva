@@ -2403,17 +2403,17 @@ func TestRequestHistoryRecordsAndReopens(t *testing.T) {
 		t.Fatal("点历史应打开那条请求")
 	}
 
-	// 再打开，清空：先在按钮旁确认一句（popconfirm）。
+	// 再打开，清空：弹独立确认 Modal（不是 popconfirm —— 气泡在「弹窗 + 滚动区」
+	// 这层叠下按钮接不到点击，真窗口点「确认清空」会穿透到底下的历史行）。
 	click(t, driver, "历史")
 	pump(t, driver)
 	click(t, driver, "清空历史")
 	pump(t, driver)
-	if !shows(driver, "清空请求历史？") {
+	if !shows(driver, "清空请求历史") {
 		t.Fatalf("点「清空历史」应先弹出确认：%v", painted(driver))
 	}
-	// 弹窗内 popover 的按钮在无头驱动里点不到（真窗口正常，见 doc/viva-0.6.9.md），
-	// 这里直接走「确认之后」那一步，验证清空本身。
-	model.clearHistory()
+	// 独立 Modal 的按钮是普通 ui.Button，无头驱动点得到（popconfirm 的气泡点不到）。
+	click(t, driver, "清空")
 	pump(t, driver)
 	if len(history.Load()) != 0 {
 		t.Fatalf("清空后还有记录：%+v", history.Load())

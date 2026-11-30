@@ -30,7 +30,6 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/ui"
-	"github.com/vivaui/viva/ui/popconfirm"
 	"github.com/vivaui/viva/ui/validate"
 )
 
@@ -788,9 +787,6 @@ func (m *Model) openHistory() {
 	m.ui.historyOpen = true
 	m.ui.historyQuery = ""
 	m.ui.historyNote = ""
-	// 确认气泡的状态挂在 model 上：上次关掉窗口时它可能还开着，
-	// 不清就会在下次打开「请求历史」时自己冒出来。
-	m.historyConfirm = popconfirm.New()
 	m.reloadHistory()
 	m.invalidator.Invalidate()
 }

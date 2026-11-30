@@ -89,54 +89,31 @@ ui.Column(c).FillWidth().Height(px(460)).Children(func() {   // ← 460 是手�
 
 **不需要**：固定文案（「监听地址」「新建请求」）、数字、状态码、单字符标签。
 
-### 2.2 写法：优先 `LabelFor`，其次 `Tooltip`
+### 2.2 写法：全局开关兜底，界面里只留截断
 
-**列表/树里的行名**（有命中标识的）用 `LabelFor`，让悬停与可访问性统一走树：
-
-```go
-ui.Text(c, entry.Name).FontSize(fs(13)).Ellipsis().LabelFor(m.tree.RowID(i))
-```
-
-**非树结构里的文字**（表格单元格、详情字段）用 `Tooltip`：
+本项目在 `pageConfig()` 里已打开 **`PageConfig.EllipsisTooltips: true`**：所有被 `Ellipsis()` /
+`MaxLines()` 截断的文字，悬停会自动浮出全文。所以绝大多数地方只需要：
 
 ```go
-ui.Text(c, item.Path).FontSize(fs(11)).Mono().Ellipsis().Tooltip(item.Path)
+ui.Text(c, item.Path).FontSize(fs(11)).Mono().Ellipsis().Grow(1).MinWidth(0)
 ```
 
-**两者都要**：`.Ellipsis()` 管「截断」，`LabelFor`/`Tooltip` 管「看全文」。只加 `Ellipsis` 会让用户看到半截
-却无可奈何 —— 这比溢出更恼人。
-
-**⚠️ `Tooltip` 只能挂在「有身份」的元素上**。`ui.Text` 本身没有 Hit ID，直接 `.Tooltip()` 会 panic：
-
-```
-ui: Tooltip needs an element with an identity: a control, or a container given Hit
-```
-
-三种正确挂法：
+树里的行名仍然用 `LabelFor`（它同时服务于树的命中与无障碍）：
 
 ```go
-// ① 树里的行：LabelFor 顺带给了身份
 ui.Text(c, entry.Name).Ellipsis().LabelFor(m.tree.RowID(i))
-
-// ② 非树结构：先 Hit 再 Tooltip（Hit 的第二个参数是 label，测试与无障碍都用它）
-ui.Text(c, item.Path).Ellipsis().Hit(ui.ID(c), "路由 "+item.Path).Tooltip(item.Path)
-
-// ③ 控件自带身份，直接挂
-ui.Button(c, "复制").Tooltip("复制到剪贴板")
 ```
 
-`Hit` 与 `Tooltip` 的先后无所谓，但**必须在同一条链上**：`Hit` 给了 ID，`Tooltip` 才读得到。
+**不要手工拼 `Hit(...).Tooltip(...)` 来模拟这个效果**，两个坑都已经踩过：
 
-**⚠️ 但别给「已经可点的行」里的文字加 Hit**。`Hit` 会让那个 Text 成为命中目标，把行自己的
-`Clicked()` 抢走 —— 历史列表就踩过：给 URL 加了 `Hit`，点行不再触发「回到那条请求」
-（`TestRequestHistoryRecordsAndReopens` 逮到）。这种情况把全文放进**行**的 Tooltip：
+- `Tooltip` 要求元素有身份，`ui.Text` 没有 → 直接 `.Tooltip()` 会 panic
+  （`ui: Tooltip needs an element with an identity: a control, or a container given Hit`）
+- 给「已经可点的行」里的文字加 `Hit` 会抢走行的 `Clicked()`（历史列表里点行失效）
 
-```go
-row := ui.Row(c)...Hit(rowID, "历史 "+item.URL).Tooltip(item.URL + "\n点这一行回到那条请求")
-row.Children(func() {
-    ui.Text(c, item.URL).Grow(1).Ellipsis()   // 不再加 Hit/Tooltip
-})
-```
+单处需要显式控制时用框架的组合：`ui.Text(...).Ellipsis().EllipsisTooltip(true)`，
+容器上也可以 `ui.Table(...).EllipsisTooltip(true)`。
+
+**两者都要**：`.Ellipsis()` 管截断，悬停机制管看全文。只截断不给看，比溢出更恼人。
 
 ### 2.3 弹性布局配套
 
@@ -339,6 +316,40 @@ entryMenuVisible(..., m.menuOpen && m.menuEntry == entry.File)
 **做法**：只在有语义的类型下渲染（`if m.req.bodyType == "json"`）。数据保留、只是不显示。
 
 **推广**：一个区块如果只对部分模式有意义，就按模式开关它，不要「一直在那儿」。
+
+---
+
+### 8.5 不可撤销的操作不要用 popconfirm
+
+实测：`popconfirm` 的小气泡在「Modal + 滚动区」这层叠下**按钮接不到点击** —— 点「确认清空」
+会穿透到底下的列表行（历史弹窗里触发的是「地址已复制到剪贴板」，用户看到的就是
+「清空没生效」）。框架文档也写了：
+
+> It is for a **cheap, local** question; a consequence that cannot be undone,
+> or one the user must not click through, belongs in `ui.AlertDialog`.
+
+`ui.AlertDialog` 本项目用不了（由 components 画在 widget 层，headless Snapshot 里既没有文字也没有
+命中区，见 `deleteFolderDialog` 的注释），所以统一用**自建确认 Modal**：
+
+```go
+// 触发
+if ui.Button(c, "清空历史").Clicked() { c.After(func() { m.ui.historyClearOpen = true }) }
+
+// 独立弹窗：按钮是普通 ui.Button，无头用例点得到、真窗口不穿透
+ui.Modal(c, &m.ui.historyClearOpen, "清空请求历史", ui.ModalSpec{}, func() {
+    ui.Text(c, "本机保存的全部请求历史会被删除。").FontSize(fs(12))
+}, func() {
+    ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
+        if ui.Button(c, "取消").Clicked() { m.ui.historyClearOpen = false }
+        if ui.Button(c, "清空").Destructive().Clicked() {
+            c.After(func() { m.ui.historyClearOpen = false; m.clearHistory() })
+        }
+    })
+})
+```
+
+**判定**：不可撤销（清空 / 删除 / 覆盖），或确认动作发生在弹窗、滚动区附近 → 独立 Modal。
+popconfirm 只用于「随手可改」的小确认，且避开滚动区与 Modal 内部。
 
 ---
 

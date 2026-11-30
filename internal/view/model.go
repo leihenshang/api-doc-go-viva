@@ -365,11 +365,12 @@ type workspaceUI struct {
 	cookieNote string
 
 	// 请求历史弹窗：打开时从磁盘读一次，之后只读缓存。
-	historyOpen   bool
-	historyQuery  string
-	historyRows   []history.Entry
-	historyNote   string
-	historyDetail time.Time // 展开详情的那条（按时间认，零值表示都没展开）
+	historyOpen      bool
+	historyClearOpen bool // 清空历史的二次确认（不可撤销，用独立 Modal 而不是 popconfirm）
+	historyQuery     string
+	historyRows      []history.Entry
+	historyNote      string
+	historyDetail    time.Time // 展开详情的那条（按时间认，零值表示都没展开）
 
 	// 导出弹窗：格式、勾选范围与结果提示。
 	exportOpen   bool
@@ -698,12 +699,11 @@ type Model struct {
 	mockServer *appmock.Server
 	run        runState
 	// 三个破坏性小操作的就地确认（v0.6.9 的 popconfirm），见 New() 里的初始化。
-	cookieConfirm  *popconfirm.Popconfirm
-	historyConfirm *popconfirm.Popconfirm
-	sideMoreOpen   bool // 集合树顶部「⋯」菜单（导入类动作）
-	auditConfirm   *popconfirm.Popconfirm
-	runCh          chan runner.Result
-	runCancel      context.CancelFunc
+	cookieConfirm *popconfirm.Popconfirm
+	sideMoreOpen  bool // 集合树顶部「⋯」菜单（导入类动作）
+	auditConfirm  *popconfirm.Popconfirm
+	runCh         chan runner.Result
+	runCancel     context.CancelFunc
 
 	resp     send.Outcome
 	hasResp  bool
@@ -787,7 +787,6 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 	// 比直接执行安全。状态放 model，打开与确认都由这里管。
 	m.cookieConfirm = popconfirm.New()
 	m.ui.failView = typography.New()
-	m.historyConfirm = popconfirm.New()
 	m.auditConfirm = popconfirm.New()
 	// 请求名的规则只建一次（闭包），提交与输入变化时复用。
 	m.ui.newNameRules = []validate.Rule{
@@ -851,7 +850,13 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 // config 是窗口与页面的接线：Run 与无头测试共用，免得两处配置漂移。
 // pageConfig 是页面自己的配置（不含窗口参数）。
 func (m *Model) pageConfig() ui.PageConfig {
-	return ui.PageConfig{View: m.Page, Theme: &m.theme, Background: &m.pal.bg}
+	return ui.PageConfig{
+		View: m.Page, Theme: &m.theme, Background: &m.pal.bg,
+		// 所有被 Ellipsis / MaxLines 截断的文字，悬停时自动浮出全文（框架自带的机制）。
+		// 这样界面里只管 .Ellipsis()，不必逐处再挂 Tooltip —— 手工挂 Tooltip 还需要元素身份，
+		// 挂在纯 Text 上会 panic（ui: Tooltip needs an element with an identity）。
+		EllipsisTooltips: true,
+	}
 }
 
 // config 把页面与窗口参数合成一个 app.Config（无头用例仍按这条路起窗口）。
