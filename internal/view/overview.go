@@ -1,7 +1,9 @@
 package view
 
 import (
+	"github.com/leihenshang/api-doc-go-viva/internal/syncengine"
 	"strconv"
+	"strings"
 
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"github.com/vivaui/viva/gfx"
@@ -12,43 +14,47 @@ import (
 // overviewPage 是固定「集合」页：四个数字卡 + 常用动作，尺寸对齐参考图。
 func (m *Model) overviewPage(c ui.C) {
 	theme := c.Theme()
-	ui.Column(c).Fill().Pad(px(24)).Gap(px(16)).Children(func() {
-		// 长集合名要截断：不截会顶出内容区。截断后挂悬停提示看全名 ——
-		// Tooltip 要求元素有 identity（ui.Text 本身没有），所以先给它一个 Hit。
-		// 超长集合名目前会超出内容区（Ellipsis / MaxLines / FillWidth 都不生效，
-		// 见 doc/集合详情测试.md 的观察项），先维持原样，不加 Hit / Tooltip 免得抢点击。
-		ui.Text(c, m.col.Name).FontSize(fs(24)).Bold()
-		ui.Row(c).FillWidth().Gap(px(12)).Children(func() {
-			m.statCard(c, "目录", m.col.Dir)
-			requests, docs := m.overviewCounts()
-			requestValue := strconv.Itoa(requests)
-			if docs > 0 {
-				// 卡片写「请求」就得只数请求（HTTP + gRPC），文档另算一行说明，
-				// 否则 5 个请求 + 4 篇文档 会显示成「请求 9」，看的人以为有 9 个接口。
-				requestValue += " · 文档 " + strconv.Itoa(docs)
-			}
-			m.statCard(c, "请求", requestValue)
-			m.statCard(c, "变量环境", strconv.Itoa(len(m.ui.envs)))
-			m.statCard(c, "存储格式", "纯文本 YAML")
+	// 整页套滚动区：字段字典这类区块加进来后内容会超过一屏。
+	ui.Scroll(c).Grow(1).FillHeight().FillWidth().MinWidth(0).Scrollbars().Children(func() {
+		ui.Column(c).FillWidth().PadY(px(24)).PadLeft(px(24)).PadRight(px(24 + scrollbarGutter)).Gap(px(16)).Children(func() {
+			// 长集合名要截断：不截会顶出内容区。截断后挂悬停提示看全名 ——
+			// Tooltip 要求元素有 identity（ui.Text 本身没有），所以先给它一个 Hit。
+			// 超长集合名目前会超出内容区（Ellipsis / MaxLines / FillWidth 都不生效，
+			// 见 doc/集合详情测试.md 的观察项），先维持原样，不加 Hit / Tooltip 免得抢点击。
+			ui.Text(c, m.col.Name).FontSize(fs(24)).Bold()
+			ui.Row(c).FillWidth().Gap(px(12)).Children(func() {
+				m.statCard(c, "目录", m.col.Dir)
+				requests, docs := m.overviewCounts()
+				requestValue := strconv.Itoa(requests)
+				if docs > 0 {
+					// 卡片写「请求」就得只数请求（HTTP + gRPC），文档另算一行说明，
+					// 否则 5 个请求 + 4 篇文档 会显示成「请求 9」，看的人以为有 9 个接口。
+					requestValue += " · 文档 " + strconv.Itoa(docs)
+				}
+				m.statCard(c, "请求", requestValue)
+				m.statCard(c, "变量环境", strconv.Itoa(len(m.ui.envs)))
+				m.statCard(c, "存储格式", "纯文本 YAML")
+			})
+			// 动作行：主操作「新建请求」固定，其余是「图标 + 文字」按钮，放不下的收进「⋯」。
+			// 没有用 ui/overflowlist —— 它把每个按钮硬编码成 IconOnly，而这一页要的是图标带文字。
+			ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
+				if ui.Button(c, "新建请求").Icon(IconPlus).Weight(gfx.WeightRegular).Clicked() {
+					m.openNewRequest()
+				}
+				m.overviewActions(c)
+			})
+			ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
+				for _, hint := range overviewHints {
+					ui.Text(c, hint).FontSize(fs(10)).Mono().Muted().
+						PadX(8).PadY(px(4)).Radius(theme.Metrics.RadiusControl).
+						Background(theme.Muted)
+				}
+			})
+			ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
+				FontSize(11).Muted().Color(theme.MutedForeground)
+			m.overviewFieldMappings(c)
+			ui.Spacer(c)
 		})
-		// 动作行：主操作「新建请求」固定，其余是「图标 + 文字」按钮，放不下的收进「⋯」。
-		// 没有用 ui/overflowlist —— 它把每个按钮硬编码成 IconOnly，而这一页要的是图标带文字。
-		ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
-			if ui.Button(c, "新建请求").Icon(IconPlus).Weight(gfx.WeightRegular).Clicked() {
-				m.openNewRequest()
-			}
-			m.overviewActions(c)
-		})
-		ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
-			for _, hint := range overviewHints {
-				ui.Text(c, hint).FontSize(fs(10)).Mono().Muted().
-					PadX(8).PadY(px(4)).Radius(theme.Metrics.RadiusControl).
-					Background(theme.Muted)
-			}
-		})
-		ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
-			FontSize(11).Muted().Color(theme.MutedForeground)
-		ui.Spacer(c)
 	})
 }
 
@@ -178,4 +184,162 @@ func (m *Model) statCard(c ui.C, label, value string) {
 	card.View(c, card.Spec{Title: label, Size: card.Small}, func() {
 		ui.Text(c, value).FontSize(fs(13)).Ellipsis().MaxLines(1)
 	}).Width(0).Grow(1)
+}
+
+// fmRow 是字段字典编辑弹窗里的一行（输入框绑在它上面）。
+type fmRow struct {
+	uid, field, typ, desc string
+}
+
+// overviewFieldMappings 是详情页里的字段字典区块：只读列表 + 入口。
+// 长列表（几十条字段）在这块里最多显示前 6 条，完整编辑走「管理…」弹窗。
+func (m *Model) overviewFieldMappings(c ui.C) {
+	items, err := explorer.ListFieldMappings(m.col.Dir)
+	ui.Row(c).FillWidth().Items(ui.Center).Gap(px(8)).Children(func() {
+		ui.Text(c, "字段字典").FontSize(fs(13)).Bold()
+		ui.Text(c, strconv.Itoa(len(items))+" 条").FontSize(fs(11)).Muted()
+		ui.Spacer(c)
+		if ui.Button(c, "管理…").Outline().Small().Clicked() {
+			c.After(m.openFieldMappings)
+		}
+	})
+	if err != nil {
+		ui.Text(c, "读取失败："+err.Error()).FontSize(fs(11)).Color(c.Theme().Danger).Ellipsis()
+		return
+	}
+	if len(items) == 0 {
+		ui.Text(c, "还没有字段。字段字典用来给接口的返回参数写「字段路径 → 类型 + 说明」。").
+			FontSize(fs(11)).Muted()
+		return
+	}
+	shown := 0
+	for _, item := range items {
+		if shown >= 6 {
+			ui.Text(c, "还有 "+strconv.Itoa(len(items)-shown)+" 条，点「管理…」查看全部").
+				FontSize(fs(10)).Muted()
+			break
+		}
+		shown++
+		ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
+			ui.Text(c, item.Field).FontSize(fs(11)).Mono().Grow(2).MinWidth(0).Ellipsis()
+			ui.Text(c, item.Type).FontSize(fs(10)).Mono().Muted().Width(px(90)).Ellipsis()
+			ui.Text(c, item.Description).FontSize(fs(10)).Muted().Grow(3).MinWidth(0).Ellipsis()
+		})
+	}
+}
+
+// openFieldMappings 打开编辑弹窗：把现有条目抄进可编辑的行。
+func (m *Model) openFieldMappings() {
+	items, err := explorer.ListFieldMappings(m.col.Dir)
+	m.ui.fmNote = ""
+	if err != nil {
+		m.ui.fmNote = "读取失败：" + err.Error()
+	}
+	m.ui.fmRows = make([]fmRow, 0, len(items)+1)
+	for _, item := range items {
+		m.ui.fmRows = append(m.ui.fmRows, fmRow{uid: item.UID, field: item.Field, typ: item.Type, desc: item.Description})
+	}
+	m.ui.fmOpen = true
+	m.invalidator.Invalidate()
+}
+
+// saveFieldMappings 把弹窗里的行写回 field_mappings.yml（空行自动丢掉）。
+func (m *Model) saveFieldMappings() {
+	items := make([]explorer.FieldMapping, 0, len(m.ui.fmRows))
+	for _, row := range m.ui.fmRows {
+		field := strings.TrimSpace(row.field)
+		if field == "" {
+			continue
+		}
+		uid := row.uid
+		if uid == "" {
+			uid = syncengine.NewUID()
+		}
+		items = append(items, explorer.FieldMapping{
+			UID: uid, Field: field,
+			Type: strings.TrimSpace(row.typ), Description: strings.TrimSpace(row.desc),
+		})
+	}
+	if err := explorer.SaveFieldMappings(m.col.Dir, items); err != nil {
+		m.ui.fmNote = "保存失败：" + err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	m.ui.fmOpen = false
+	m.ui.fmNote = ""
+	m.syncIndexReload()
+	m.invalidator.Invalidate()
+}
+
+// syncIndexReload 让同步索引跟着重扫（字段字典变了要能被推出去）。
+func (m *Model) syncIndexReload() {
+	dir := m.syncDir()
+	if dir == "" {
+		return
+	}
+	coll, err := syncengine.OpenCollection(dir)
+	if err != nil {
+		return
+	}
+	_ = coll.Close()
+}
+
+// fieldMappingsDialog 是字段字典的编辑弹窗。
+func (m *Model) fieldMappingsDialog(c ui.C) {
+	ui.Modal(c, &m.ui.fmOpen, "字段字典", ui.ModalSpec{Width: px(820), Height: px(560)}, func() {
+		ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(6)).Children(func() {
+				ui.Text(c, "字段路径 → 类型 + 说明。用于生成接口的返回参数说明，随集合进版本库。").
+					FontSize(fs(11)).Muted()
+				ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+					ui.Text(c, "字段路径").FontSize(fs(10)).Muted().Grow(2).MinWidth(0)
+					ui.Text(c, "类型").FontSize(fs(10)).Muted().Width(px(120))
+					ui.Text(c, "说明").FontSize(fs(10)).Muted().Grow(3).MinWidth(0)
+					ui.Text(c, "").Width(px(28))
+				})
+				for index := range m.ui.fmRows {
+					row := &m.ui.fmRows[index]
+					remove := false
+					ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+						ui.TextField(c, &row.field, "字段路径", "data.list[].id").Grow(2).MinWidth(0)
+						ui.TextField(c, &row.typ, "类型", "string").Width(px(120))
+						ui.TextField(c, &row.desc, "说明", "主键").Grow(3).MinWidth(0)
+						if ui.Button(c, "删").Ghost().XSmall().Tooltip("删除这一行").Clicked() {
+							remove = true
+						}
+					})
+					if remove {
+						c.After(func() { m.removeFieldMappingRow(index) })
+					}
+				}
+				if ui.Button(c, "添加一行").Icon(IconPlus).Outline().Small().Clicked() {
+					c.After(func() {
+						m.ui.fmRows = append(m.ui.fmRows, fmRow{})
+						m.invalidator.Invalidate()
+					})
+				}
+				if m.ui.fmNote != "" {
+					ui.Text(c, m.ui.fmNote).FontSize(fs(11)).Color(c.Theme().Danger).Ellipsis()
+				}
+			})
+		})
+	}, func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
+			if ui.Button(c, "取消").Clicked() {
+				m.ui.fmOpen = false
+			}
+			if ui.Button(c, "保存").Clicked() {
+				c.After(m.saveFieldMappings)
+			}
+		})
+	})
+}
+
+// removeFieldMappingRow 删掉弹窗里的一行（按下标，不按下标切片外的值）。
+func (m *Model) removeFieldMappingRow(index int) {
+	if index < 0 || index >= len(m.ui.fmRows) {
+		return
+	}
+	m.ui.fmRows = append(m.ui.fmRows[:index], m.ui.fmRows[index+1:]...)
+	m.invalidator.Invalidate()
 }

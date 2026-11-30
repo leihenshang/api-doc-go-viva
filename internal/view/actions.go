@@ -1545,8 +1545,22 @@ func (m *Model) saveEnv() {
 			Name: row.name, Value: row.value, Enabled: row.enabled, Secret: row.secret,
 		})
 	}
-	if err := explorer.SaveEnvAll(m.col.Dir, name, vars); err != nil {
-		m.ui.envErr = err.Error()
+	// 分派：编辑的是「全局变量」时写 globals.yml，否则写 environments/<name>.yml。
+	// 两者结构一致（都是 EnvFile），只有落盘位置不同。
+	var saveErr error
+	if name == explorer.GlobalsName {
+		file, err := explorer.LoadGlobalsFile(m.col.Dir)
+		if err != nil {
+			saveErr = err
+		} else {
+			file.Vars = vars
+			saveErr = explorer.SaveGlobalsFile(m.col.Dir, file)
+		}
+	} else {
+		saveErr = explorer.SaveEnvAll(m.col.Dir, name, vars)
+	}
+	if saveErr != nil {
+		m.ui.envErr = saveErr.Error()
 		m.invalidator.Invalidate()
 		return
 	}

@@ -401,6 +401,11 @@ type workspaceUI struct {
 	// Mock 弹窗：开关与监听地址。
 	mockOpen     bool
 	mockAddrText string
+	// ---- 字段字典（集合详情页 + 编辑弹窗） ----
+	fmOpen bool
+	fmRows []fmRow
+	fmNote string
+
 	// ---- 服务端同步（设置里的「同步」分区） ----
 	syncURL       string
 	syncToken     string

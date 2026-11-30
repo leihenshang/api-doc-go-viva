@@ -263,8 +263,11 @@ func TestMCPContentKeepsClearOfScrollbar(t *testing.T) {
 	snap := driver.Snapshot()
 	for _, hit := range snap.Hits {
 		// 只看滚动内容区（跳过 scrim、工具栏与底部操作栏），跳过整宽容器。
-		if hit.Label == "" || hit.Bounds.X < 240 || hit.Bounds.Width > 700 ||
-			hit.Bounds.Y < 100 || hit.Bounds.Y > 640 {
+		// 只看 MCP 弹窗自己的范围：左边 240 是侧栏与弹窗左边缘的重合点，
+		// 但右边界必须卡在弹窗内 —— 否则详情页上「推到右端」的按钮（X 一千一百多）
+		// 也会被扫进来，而详情页根本没有滚动条。
+		if hit.Label == "" || hit.Bounds.X < 240 || hit.Bounds.X > dialogRight ||
+			hit.Bounds.Width > 700 || hit.Bounds.Y < 100 || hit.Bounds.Y > 640 {
 			continue
 		}
 		if right := hit.Bounds.X + hit.Bounds.Width; right > limit {

@@ -38,6 +38,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.shortcutsDialog(c)
 	m.importDialog(c)
 	m.mockDialog(c)
+	m.fieldMappingsDialog(c)
 	m.runnerDialog(c)
 	m.runRulesDialog(c)
 	m.exportDialog(c)
