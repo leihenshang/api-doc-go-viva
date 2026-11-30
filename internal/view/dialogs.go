@@ -192,7 +192,8 @@ func (m *Model) renameDialog(c ui.C) {
 // 右侧是当前分区的表单，尺寸与布局对齐参考图 15-17。
 func (m *Model) settingsDialog(c ui.C) {
 	ui.Modal(c, &m.ui.settingsOpen, "设置", ui.ModalSpec{Width: px(780), Height: px(520)}, func() {
-		ui.Row(c).FillWidth().Height(px(420)).Gap(px(16)).Children(func() {
+		ui.Row(c).FillWidth().Grow(1).Gap(px(16)).Children(func() {
+			// 左侧分区固定四项，不需要滚动。
 			ui.Column(c).Width(px(160)).Gap(px(4)).Children(func() {
 				for index, name := range settingsSections {
 					section := index
@@ -212,17 +213,20 @@ func (m *Model) settingsDialog(c ui.C) {
 				}
 			})
 			ui.Divider(c)
-			ui.Column(c).Grow(1).FillWidth().Items(ui.Start).Gap(px(10)).Children(func() {
-				switch m.ui.settingsSection {
-				case 1:
-					m.settingsNetwork(c)
-				case 2:
-					m.settingsLocal(c)
-				case 3:
-					m.settingsAbout(c)
-				default:
-					m.settingsAppearance(c)
-				}
+			// 右侧分区内容长短不一（「网络与安全」明显更长）：内部滚动，别撑破弹窗。
+			ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+				ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Items(ui.Start).Gap(px(10)).Children(func() {
+					switch m.ui.settingsSection {
+					case 1:
+						m.settingsNetwork(c)
+					case 2:
+						m.settingsLocal(c)
+					case 3:
+						m.settingsAbout(c)
+					default:
+						m.settingsAppearance(c)
+					}
+				})
 			})
 		})
 	}, func() {
@@ -585,7 +589,7 @@ func (m *Model) historyDialog(c ui.C) {
 							Radius(c.Theme().Metrics.RadiusControl).
 							Hover(ui.Look{}.Background(c.Theme().Hover)).
 							Hit(ui.ID(c), "历史 "+item.URL).
-							Tooltip("点这一行回到那条请求（不在当前集合时复制地址）")
+							Tooltip(item.URL + "\n点这一行回到那条请求（不在当前集合时复制地址）")
 						row.Children(func() {
 							ui.Text(c, item.Time.Format("01-02 15:04")).FontSize(fs(10)).Mono().Muted().Width(px(76))
 							ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(48)).
@@ -595,6 +599,8 @@ func (m *Model) historyDialog(c ui.C) {
 								tint = c.Theme().Danger
 							}
 							ui.Text(c, status).FontSize(fs(10)).Mono().Color(tint).Width(px(34))
+							// 这里不再单独挂 Hit+Tooltip：行本身可点，Text 有了 Hit 会抢走行的点击
+							// （TestRequestHistoryRecordsAndReopens 逮到过）。全文由行的 Tooltip 给。
 							ui.Text(c, item.URL).FontSize(fs(11)).Grow(1).Ellipsis()
 							ui.Text(c, meta).FontSize(fs(10)).Mono().Muted().Width(px(100))
 							if ui.Button(c, "详情").Ghost().XSmall().
@@ -812,7 +818,8 @@ func (m *Model) mcpDialog(c ui.C) {
 						one := row
 						ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
 							ui.Text(c, one.Time.Format("15:04:05")).FontSize(fs(10)).Mono().Muted()
-							ui.Text(c, one.Tool).FontSize(fs(11)).Mono().Ellipsis()
+							ui.Text(c, one.Tool).FontSize(fs(11)).Mono().Ellipsis().
+								Hit(ui.ID(c), "调用工具").Tooltip(one.Tool)
 							if one.Write {
 								ui.Text(c, "写").FontSize(fs(10)).Color(c.Theme().Danger)
 							}
@@ -1253,8 +1260,10 @@ func (m *Model) mockCollectionList(c ui.C) {
 			if entry.Open {
 				name += "（已打开）"
 			}
-			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
-			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
+			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis().
+				Hit(ui.ID(c), "集合 "+entry.Name).Tooltip(entry.Name)
+			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis().
+				Hit(ui.ID(c), "集合目录 "+entry.Dir).Tooltip(entry.Dir)
 			count := "0 条"
 			if entry.Routes > 0 {
 				count = strconv.Itoa(entry.Routes) + " 条"
@@ -1283,7 +1292,8 @@ func (m *Model) mockRouteList(c ui.C) {
 		ui.Row(c).FillWidth().Gap(px(10)).PadY(px(3)).Items(ui.Center).Children(func() {
 			ui.Text(c, item.Method).FontSize(fs(10)).Mono().Bold().Width(px(52)).
 				Color(methodTint(item.Method, m.isLight()))
-			ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis()
+			ui.Text(c, item.Path).FontSize(fs(11)).Mono().Grow(1).Ellipsis().
+				Hit(ui.ID(c), "路由 "+item.Path).Tooltip(item.Path)
 			rule := ""
 			if item.Status > 0 {
 				rule = strconv.Itoa(item.Status)
@@ -1497,7 +1507,7 @@ func (m *Model) curlImportDialog(c ui.C) {
 // trashDialog 是回收站：列出 .trash 里的文件，可逐个恢复（参考 22）。
 func (m *Model) trashDialog(c ui.C) {
 	ui.Modal(c, &m.ui.trashOpen, "回收站", ui.ModalSpec{Width: px(720), Height: px(460)}, func() {
-		ui.Column(c).FillWidth().Gap(px(8)).Children(func() {
+		ui.Column(c).FillWidth().Grow(1).Gap(px(8)).Children(func() {
 			ui.Text(c, "恢复的文件会回到集合根；同名时自动补「-恢复2」后缀，不覆盖。").
 				FontSize(11).Muted()
 			if len(m.ui.trashRows) == 0 {
@@ -1514,23 +1524,30 @@ func (m *Model) trashDialog(c ui.C) {
 					c.After(func() { m.toggleAllTrash(false) })
 				}
 			})
-			for index := range m.ui.trashRows {
-				item := &m.ui.trashRows[index]
-				selected := m.ui.trashSel[item.File]
-				ui.Row(c).FillWidth().PadY(px(4)).Gap(px(8)).Items(ui.Center).Children(func() {
-					if ui.Checkbox(c, &selected, item.Name).Changed() {
-						// 勾选状态存进 map（行是每次重扫重建的，别挂在行结构上）。
-						file, on := item.File, selected
-						c.After(func() { m.ui.trashSel[file] = on })
-					}
-					ui.Text(c, item.File).FontSize(fs(10)).Mono().Muted().Ellipsis()
-					ui.Spacer(c)
-					trashFile := item.File
-					if ui.Button(c, "恢复").Small().Clicked() {
-						c.After(func() { m.restoreTrash(trashFile) })
+			// 回收站条目数不可控：列表套滚动区，否则一多就冲出弹窗、底部的批量按钮都看不见。
+			ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
+				ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(2)).Children(func() {
+					for index := range m.ui.trashRows {
+						item := &m.ui.trashRows[index]
+						selected := m.ui.trashSel[item.File]
+						ui.Row(c).FillWidth().PadY(px(4)).Gap(px(8)).Items(ui.Center).Children(func() {
+							if ui.Checkbox(c, &selected, item.Name).Changed() {
+								// 勾选状态存进 map（行是每次重扫重建的，别挂在行结构上）。
+								file, on := item.File, selected
+								c.After(func() { m.ui.trashSel[file] = on })
+							}
+							// 路径会很长：省略号 + 悬停看全文，只截断不给看等于没做。
+							ui.Text(c, item.File).FontSize(fs(10)).Mono().Muted().Ellipsis().
+								Hit(ui.ID(c), "回收站文件 "+item.File).Tooltip(item.File)
+							ui.Spacer(c)
+							trashFile := item.File
+							if ui.Button(c, "恢复").Small().Clicked() {
+								c.After(func() { m.restoreTrash(trashFile) })
+							}
+						})
 					}
 				})
-			}
+			})
 			if m.ui.trashMsg != "" {
 				ui.Text(c, m.ui.trashMsg).FontSize(fs(11)).Muted()
 			}

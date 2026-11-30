@@ -3,12 +3,10 @@
 # 规则说明见 doc/UI规范.md；重新生成：UILINT_UPDATE=1 go test ./internal/view -run TestUIRules
 defaultsui.go modal-height defaultsDialog
 dialogs.go modal-height codeDialog
-dialogs.go modal-scroll settingsDialog
 dialogs.go modal-scroll cookieDialog
 dialogs.go modal-height exportDialog
 dialogs.go modal-scroll runRulesDialog
 dialogs.go modal-height runnerDialog
-dialogs.go modal-scroll trashDialog
 dialogs.go modal-scroll envDialog
 palette.go modal-height commandPalette
 shortcuts.go modal-scroll shortcutsDialog

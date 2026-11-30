@@ -106,6 +106,38 @@ ui.Text(c, item.Path).FontSize(fs(11)).Mono().Ellipsis().Tooltip(item.Path)
 **两者都要**：`.Ellipsis()` 管「截断」，`LabelFor`/`Tooltip` 管「看全文」。只加 `Ellipsis` 会让用户看到半截
 却无可奈何 —— 这比溢出更恼人。
 
+**⚠️ `Tooltip` 只能挂在「有身份」的元素上**。`ui.Text` 本身没有 Hit ID，直接 `.Tooltip()` 会 panic：
+
+```
+ui: Tooltip needs an element with an identity: a control, or a container given Hit
+```
+
+三种正确挂法：
+
+```go
+// ① 树里的行：LabelFor 顺带给了身份
+ui.Text(c, entry.Name).Ellipsis().LabelFor(m.tree.RowID(i))
+
+// ② 非树结构：先 Hit 再 Tooltip（Hit 的第二个参数是 label，测试与无障碍都用它）
+ui.Text(c, item.Path).Ellipsis().Hit(ui.ID(c), "路由 "+item.Path).Tooltip(item.Path)
+
+// ③ 控件自带身份，直接挂
+ui.Button(c, "复制").Tooltip("复制到剪贴板")
+```
+
+`Hit` 与 `Tooltip` 的先后无所谓，但**必须在同一条链上**：`Hit` 给了 ID，`Tooltip` 才读得到。
+
+**⚠️ 但别给「已经可点的行」里的文字加 Hit**。`Hit` 会让那个 Text 成为命中目标，把行自己的
+`Clicked()` 抢走 —— 历史列表就踩过：给 URL 加了 `Hit`，点行不再触发「回到那条请求」
+（`TestRequestHistoryRecordsAndReopens` 逮到）。这种情况把全文放进**行**的 Tooltip：
+
+```go
+row := ui.Row(c)...Hit(rowID, "历史 "+item.URL).Tooltip(item.URL + "\n点这一行回到那条请求")
+row.Children(func() {
+    ui.Text(c, item.URL).Grow(1).Ellipsis()   // 不再加 Hit/Tooltip
+})
+```
+
 ### 2.3 弹性布局配套
 
 省略号要生效，文字所在的行必须有**收缩空间**：
