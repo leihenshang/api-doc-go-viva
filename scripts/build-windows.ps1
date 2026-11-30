@@ -1,4 +1,8 @@
-# 在 Windows 上构建 api-doc-go-viva。
+﻿# 在 Windows 上构建 api-doc-go-viva。
+#
+# 注意：本文件含中文，必须保存为「UTF-8 with BOM」。Windows PowerShell 5.1 对无 BOM 的
+# UTF-8 脚本按 ANSI(GBK) 解码，中文会变乱码并导致「字符串缺少终止符」的解析错误；
+# 若编辑器剥掉 BOM，请用 PowerShell 7（pwsh）执行，或重新另存为带 BOM 的 UTF-8。
 #
 #   powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 #   powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -Arch arm64
