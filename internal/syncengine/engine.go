@@ -219,6 +219,14 @@ func (e *Engine) applyUpsert(it Item, rep *Report) error {
 		return e.applyGroup(it, rep)
 	case syncapi.TypeAPI:
 		return e.applyAPI(it, rep)
+	case syncapi.TypeDoc:
+		return e.applyDoc(it, rep)
+	case syncapi.TypeExample:
+		return e.applyExample(it, rep)
+	case syncapi.TypeVarEnv:
+		return e.applyVarEnv(it, rep)
+	case syncapi.TypeVariable:
+		return e.applyVariable(it, rep)
 	default:
 		// 文档 / 变量 / 示例 / 字段映射：首版不支持，明确记数（不静默丢）。
 		rep.Skipped++
@@ -323,6 +331,133 @@ func (e *Engine) applyAPI(it Item, rep *Report) error {
 	}
 	rep.Pulled++
 	return e.markSynced(it.UID, it.ItemRev)
+}
+
+// applyDoc 落地一篇文档：已有就覆盖正文，没有就新建后填内容。
+func (e *Engine) applyDoc(it Item, rep *Report) error {
+	var p Payload
+	if err := json.Unmarshal(it.Payload, &p); err != nil {
+		return fmt.Errorf("解析文档: %w", err)
+	}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		name = "未命名文档"
+	}
+	if doc, err := e.Coll.ReadDoc(it.UID); err == nil {
+		doc.Name = name
+		doc.Content = p.Content
+		doc.Icon = p.Icon
+		if p.DocSeq != 0 {
+			doc.Seq = p.DocSeq
+		}
+		if err := e.Coll.SaveDoc(doc); err != nil {
+			return err
+		}
+		rep.Pulled++
+		return nil
+	}
+	parentDir, err := e.parentDirOf(p.PID)
+	if err != nil {
+		return err
+	}
+	created, err := e.Coll.CreateDoc(name, it.UID, parentDir)
+	if err != nil {
+		return err
+	}
+	created.Content = p.Content
+	created.Icon = p.Icon
+	if err := e.Coll.SaveDoc(created); err != nil {
+		return err
+	}
+	rep.Pulled++
+	return nil
+}
+
+// applyExample 落地一个响应示例。示例按所属请求（APIUID）定位文件。
+func (e *Engine) applyExample(it Item, rep *Report) error {
+	var p Payload
+	if err := json.Unmarshal(it.Payload, &p); err != nil {
+		return fmt.Errorf("解析示例: %w", err)
+	}
+	if strings.TrimSpace(p.APIUID) == "" {
+		rep.Skipped++
+		return nil // 没有所属请求：无从落地
+	}
+	if _, err := e.Coll.UpsertResponseExampleFile(&ResponseExample{
+		UID: it.UID, APIUID: p.APIUID, Name: p.Name,
+		Sample: p.Sample, Status: p.Status, ContentType: p.ContentType, Seq: p.Seq,
+	}); err != nil {
+		return err
+	}
+	rep.Pulled++
+	return nil
+}
+
+// applyVarEnv 落地一个环境（变量由 applyVariable 逐个补进来）。
+func (e *Engine) applyVarEnv(it Item, rep *Report) error {
+	var p Payload
+	if err := json.Unmarshal(it.Payload, &p); err != nil {
+		return fmt.Errorf("解析环境: %w", err)
+	}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		rep.Skipped++
+		return nil
+	}
+	// 同名环境的变量先留一份：环境条目只带名字，变量是单独的条目。
+	vars := []Var{}
+	if file, err := explorerEnvByName(e.Coll, name); err == nil {
+		vars = file
+	}
+	if err := e.Coll.SaveEnv(Env{UID: it.UID, Name: name, Vars: vars}); err != nil {
+		return err
+	}
+	rep.Pulled++
+	return nil
+}
+
+// applyVariable 落地环境里的一个变量：读出该环境、改这一个变量、再整份写回。
+func (e *Engine) applyVariable(it Item, rep *Report) error {
+	var p Payload
+	if err := json.Unmarshal(it.Payload, &p); err != nil {
+		return fmt.Errorf("解析变量: %w", err)
+	}
+	envName := strings.TrimSpace(p.Name)
+	if envName == "" {
+		rep.Skipped++
+		return nil
+	}
+	vars, _ := explorerEnvByName(e.Coll, envName)
+	value := p.Value
+	// secret 值：服务端存的是密文（enc:v1:），本机有口令时解密成明文落盘。
+	if strings.HasPrefix(value, "enc:v1:") && e.Cipher != nil && e.Cipher.Enabled() {
+		if plain, err := e.Cipher.Open(value); err == nil {
+			value = plain
+		}
+	}
+	enabled := true
+	if p.Enabled != nil {
+		enabled = *p.Enabled
+	}
+	replaced := false
+	for i := range vars {
+		if vars[i].UID == it.UID || vars[i].Name == p.Name {
+			vars[i].UID = it.UID
+			vars[i].Value = value
+			vars[i].Secret = p.Secret
+			vars[i].Enabled = enabled
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		vars = append(vars, Var{UID: it.UID, Name: p.Name, Value: value, Secret: p.Secret, Enabled: enabled})
+	}
+	if err := e.Coll.SaveEnv(Env{Name: envName, Vars: vars}); err != nil {
+		return err
+	}
+	rep.Pulled++
+	return nil
 }
 
 // applyDelete 删掉远端已删的条目（本地进回收站，可恢复）。
@@ -478,8 +613,27 @@ func (e *Engine) opFor(node index.Node, rep *Report) (Op, bool, error) {
 			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
 		}, true, nil
 
+	case "doc":
+		doc, err := e.Coll.ReadDoc(node.UID)
+		if err != nil {
+			return Op{}, false, err
+		}
+		payload := Payload{Name: doc.Name, Content: doc.Content, Icon: doc.Icon, DocSeq: doc.Seq}
+		if parentUID := e.folderUIDOf(parentPath(node.Path)); parentUID != "" {
+			payload.PID = parentUID
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return Op{}, false, err
+		}
+		return Op{
+			OpID: NewUID(), Op: syncapi.OpUpsert, Type: syncapi.TypeDoc,
+			UID: node.UID, BaseRev: node.BaseRev, Payload: raw,
+		}, true, nil
+
 	default:
-		// 文档 / 变量 / 示例：首版不推。
+		// 变量 / 环境 / 示例：索引目前只收 folder/request/doc，这几类还推不出去。
+		// 要推得先给 index 扩 node 类型（变量的 uid 在环境文件里，示例没有稳定 uid）。
 		rep.Skipped++
 		return Op{}, false, nil
 	}

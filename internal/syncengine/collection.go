@@ -243,7 +243,8 @@ func (c *Collection) SaveRequest(r *Request) error {
 	if err := explorer.SaveRequest(c.Dir, path, r.ToFile()); err != nil {
 		return err
 	}
-	return c.Rebuild()
+	// Reload 而不是 Rebuild：Rebuild 只重算索引，c.ex 里那条 entry 的内容还是旧的。
+	return c.Reload()
 }
 
 // CreateRequestWithUID 新建请求并写入 uid。
@@ -386,6 +387,10 @@ func (c *Collection) CreateDoc(name, uid, folder string) (*DocEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 新建后先重扫：entryByPath 查的是 c.ex 这棵树，新文件不在里面。
+	if err := c.Reload(); err != nil {
+		return nil, err
+	}
 	entry, err := c.entryByPath(rel)
 	if err != nil {
 		return nil, err
@@ -428,6 +433,9 @@ func (c *Collection) SaveEnv(env Env) error {
 		return fmt.Errorf("环境名为空")
 	}
 	if err := explorer.SaveEnvAll(c.Dir, env.Name, env.Vars); err != nil {
+		return err
+	}
+	if err := c.Reload(); err != nil {
 		return err
 	}
 	// 注意：这里只写变量，不回写环境主文件的 uid —— explorer 目前只暴露
@@ -820,4 +828,14 @@ func (c *Collection) sortedUIDs() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// explorerEnvByName 取某个环境现有的变量列表（环境条目与变量条目的合并基础）。
+// 环境不存在时返回空列表与 nil —— 合并逻辑会把第一只变量当成新建。
+func explorerEnvByName(c *Collection, name string) ([]Var, error) {
+	file, err := explorer.LoadEnvFile(c.Dir, name)
+	if err != nil {
+		return nil, err
+	}
+	return file.Vars, nil
 }

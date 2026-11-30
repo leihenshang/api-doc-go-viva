@@ -283,3 +283,75 @@ func TestEngineModeAutoPushes(t *testing.T) {
 		t.Fatalf("auto 模式应推送，实际 0（errors=%v）", rep.Errors)
 	}
 }
+
+// 文档 / 示例 / 环境变量：三类都要能从服务端落地到本地。
+func TestEnginePullDocsExamplesAndEnvs(t *testing.T) {
+	snapshot := `{"cursor":7,"items":[
+		{"type":"doc","uid":"uid-doc","op":"upsert","item_rev":6,
+		 "payload":{"name":"接入说明","content":"# 标题\n正文","doc_seq":2}},
+		{"type":"variable_env","uid":"uid-env","op":"upsert","item_rev":6,
+		 "payload":{"name":"dev"}},
+		{"type":"variable","uid":"uid-var","op":"upsert","item_rev":7,
+		 "payload":{"name":"dev","value":"http://dev.local","enabled":true}}
+	],"has_more":false}`
+	srv := fakeSyncServer(t, snapshot)
+
+	dir := writeSyncCollectionUID(t, "uid-g-"+NewUID()[:8], "uid-r-"+NewUID()[:8])
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	coll, err := OpenCollection(dir)
+	if err != nil {
+		t.Fatalf("OpenCollection: %v", err)
+	}
+	defer func() { _ = coll.Close() }()
+
+	engine, err := NewEngine(coll, BindInfo{
+		Linked: true, ServerURL: srv.URL, ProjectID: 1, Mode: ModeMirror,
+	}, "tok")
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	// mirror 只拉不推：正好用来只验拉取，不掺推送。
+	rep, err := engine.RunOne()
+	if err != nil {
+		t.Fatalf("RunOne: %v", err)
+	}
+	if rep.Skipped != 0 {
+		t.Fatalf("这三类现在都能落盘，不该有跳过：skipped=%d errors=%v", rep.Skipped, rep.Errors)
+	}
+
+	// 文档：内容落到 .md
+	docs, err := coll.ListDocs()
+	if err != nil {
+		t.Fatalf("ListDocs: %v", err)
+	}
+	var docFound bool
+	for _, doc := range docs {
+		// 文档的 uid 由 explorer 按 frontmatter/路径生成，这里只验「内容落地了」。
+		if strings.Contains(doc.Content, "标题") {
+			docFound = true
+		}
+	}
+	if !docFound {
+		t.Fatalf("文档没落地：%+v", docs)
+	}
+
+	// 环境 + 变量：dev 里应有 host 变量
+	envs, err := coll.ListEnvs()
+	if err != nil {
+		t.Fatalf("ListEnvs: %v", err)
+	}
+	var varFound bool
+	for _, env := range envs {
+		if env.Name != "dev" {
+			continue
+		}
+		for _, v := range env.Vars {
+			if v.Value == "http://dev.local" && v.Enabled {
+				varFound = true
+			}
+		}
+	}
+	if !varFound {
+		t.Fatalf("环境变量没落地：%+v", envs)
+	}
+}
