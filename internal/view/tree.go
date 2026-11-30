@@ -498,7 +498,8 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 	more := ui.Row(c).Size(px(22), px(22)).Shrink(0).Center().Radius(px(4)).
 		Hover(ui.Look{}.Background(m.pal.hover)).
 		Hit(moreID, "更多 "+entry.Name)
-	if !entryMenuVisible(hovered == m.tree.RowID(i), hovered == moreID, m.menuEntry == entry.File) {
+	if !entryMenuVisible(hovered == m.tree.RowID(i), hovered == moreID,
+		m.menuOpen && m.menuEntry == entry.File) {
 		more.Opacity(0)
 	}
 	more.Children(func() {
@@ -1117,7 +1118,8 @@ func (m *Model) folderRow(c ui.C, row *treeRow, i int) {
 	more := ui.Row(c).Size(px(22), px(22)).Shrink(0).Center().Radius(px(4)).
 		Hover(ui.Look{}.Background(m.pal.hover)).
 		Hit(moreID, "更多 "+row.name)
-	if !entryMenuVisible(hovered == m.tree.RowID(i), hovered == moreID, m.menuFolder == key) {
+	if !entryMenuVisible(hovered == m.tree.RowID(i), hovered == moreID,
+		m.menuOpen && m.menuFolder == key) {
 		more.Opacity(0)
 	}
 	more.Children(func() {
