@@ -8,7 +8,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/leihenshang/api-doc-go-share v0.15.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/vivaui/viva v0.6.10
+	github.com/vivaui/viva v0.6.11
 	golang.org/x/crypto v0.57.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
