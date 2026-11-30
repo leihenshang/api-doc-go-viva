@@ -46,6 +46,17 @@ type BindInfo struct {
 	GlobalCursor int64 `json:"globalCursor,omitempty"`
 	// Token 访问令牌，只存在于内存：落盘一律写 TokenEnc 密文。
 	Token string `json:"-"`
+	// DocHashes 是「文档 uid → 上次同步时的内容 hash」：文档正文在独立文件里，
+	// 索引只记请求/分组，拉取后靠它判断文档是不是本地改过。
+	DocHashes map[string]string `json:"docHashes,omitempty"`
+	// ExampleHashes / VarHashes / EnvHashes 同样是「条目 uid → 上次同步内容 hash」，
+	// 分别给示例、变量、环境用（它们不在请求文件里，索引只记请求/分组）。
+	ExampleHashes map[string]string `json:"exampleHashes,omitempty"`
+	VarHashes     map[string]string `json:"varHashes,omitempty"`
+	EnvHashes     map[string]string `json:"envHashes,omitempty"`
+	// FieldMappingHashes 保留字段以对齐 Wails 版的绑定文件结构；
+	// viva 没有字段映射功能，这个映射始终为空。
+	FieldMappingHashes map[string]string `json:"fieldMappingHashes,omitempty"`
 	// AssetURLs 是「内容 hash → 服务端 URL」的离线映射：拉下来的文档图片改写成本地
 	// /doc-assets/<hash>，再推送时靠它换回服务端 URL（否则每次同步都会把图片地址重推一遍）。
 	AssetURLs map[string]string `json:"assetUrls,omitempty"`

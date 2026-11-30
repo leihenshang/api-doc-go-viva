@@ -33,11 +33,11 @@ func TestSyncExtraAlwaysEmitsContractKeys(t *testing.T) {
 // 有内容时按契约形状输出：headers/params 是 JSON 字符串，body 取 raw。
 func TestSyncExtraCarriesValues(t *testing.T) {
 	req := &Request{Docs: "说明", Summary: "概述"}
-	req.HTTP.Method = "POST"
-	req.HTTP.URL = "http://x/api"
-	req.HTTP.Headers = []collection.KV{{Name: "A", Value: "1", Enabled: true}}
-	req.HTTP.Body.Type = "json"
-	req.HTTP.Body.Raw = `{"n":1}`
+	req.Method = "POST"
+	req.URL = "http://x/api"
+	req.Headers = []collection.KV{{Name: "A", Value: "1", Enabled: true}}
+	req.Body.Type = "json"
+	req.Body.Raw = `{"n":1}`
 
 	var got map[string]any
 	if err := json.Unmarshal([]byte(SyncExtra(req)), &got); err != nil {
@@ -85,7 +85,7 @@ func TestSyncExtraMergesExtraWithoutOverride(t *testing.T) {
 // 同一份内容两次序列化必须一致（dirty 判定靠它比较）。
 func TestSyncExtraIsStable(t *testing.T) {
 	req := &Request{Docs: "x"}
-	req.HTTP.Headers = []collection.KV{{Name: "A"}, {Name: "B"}}
+	req.Headers = []collection.KV{{Name: "A"}, {Name: "B"}}
 	req.Extra = map[string]any{"z": 1, "a": 2, "m": 3}
 	first := SyncExtra(req)
 	for i := 0; i < 20; i++ {

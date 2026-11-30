@@ -223,7 +223,7 @@ func (c *Collection) ReadRequest(uid string) (*Request, error) {
 	if entry.Payload == nil {
 		return nil, ErrNotFound
 	}
-	return entry.Payload, nil
+	return RequestFromFile(entry.Payload, entry.File), nil
 }
 
 // SaveRequest 保存请求（落盘 + 刷新索引里这行的 hash/标题）。
@@ -235,7 +235,7 @@ func (c *Collection) SaveRequest(r *Request) error {
 	if path == "" {
 		return fmt.Errorf("请求不在索引里（uid=%s），先 CreateRequestWithUID", r.Meta.UID)
 	}
-	if err := explorer.SaveRequest(c.Dir, path, r); err != nil {
+	if err := explorer.SaveRequest(c.Dir, path, r.ToFile()); err != nil {
 		return err
 	}
 	return c.Rebuild()
@@ -265,7 +265,7 @@ func (c *Collection) CreateRequestWithUID(folder, name, method, uid string) (*Re
 	if err := c.Rebuild(); err != nil {
 		return nil, err
 	}
-	return file, nil
+	return RequestFromFile(file, rel), nil
 }
 
 // RenameRequest 改名（按 uid 定位）。
@@ -326,6 +326,8 @@ type DocEntry struct {
 	UID     string
 	Name    string
 	File    string // 相对集合根
+	Path    string // 与 File 同值：engine 沿用 Wails 的字段名
+	Icon    string // 文档图标（frontmatter 里可选）
 	Content string
 	Front   string // 原始 frontmatter（含 ---）
 	Seq     int
@@ -342,7 +344,7 @@ func (c *Collection) ReadDoc(uid string) (*DocEntry, error) {
 			continue
 		}
 		return &DocEntry{
-			UID: uid, Name: entry.Name, File: entry.File,
+			UID: uid, Name: entry.Name, File: entry.File, Path: entry.File,
 			Content: entry.Content, Front: entry.Front, Seq: entry.Seq,
 		}, nil
 	}
@@ -365,7 +367,7 @@ func (c *Collection) ListDocs() ([]*DocEntry, error) {
 			continue
 		}
 		out = append(out, &DocEntry{
-			UID: entry.UID, Name: entry.Name, File: entry.File,
+			UID: entry.UID, Name: entry.Name, File: entry.File, Path: entry.File,
 			Content: entry.Content, Front: entry.Front, Seq: entry.Seq,
 		})
 	}
@@ -691,6 +693,7 @@ func sanitizeFile(name string) string {
 // ResponseExample 是 engine 眼里的响应示例（只同步名/状态/正文/序号）。
 type ResponseExample struct {
 	UID         string
+	Path        string // 与 File 同值：engine 沿用 Wails 的字段名
 	APIUID      string
 	Name        string
 	File        string
@@ -710,7 +713,7 @@ func (c *Collection) ListAllResponseExamples() ([]*ResponseExample, error) {
 		apiUID := entryUID(entry)
 		for _, example := range explorer.Examples(c.Dir, entry.File) {
 			out = append(out, &ResponseExample{
-				APIUID: apiUID, Name: example.Name, File: example.File,
+				APIUID: apiUID, Name: example.Name, File: example.File, Path: example.File,
 				Sample: example.Body, Status: example.Status, Seq: example.Seq,
 			})
 		}
@@ -750,6 +753,19 @@ func (c *Collection) DeleteResponseExampleByUID(uid string) error {
 	}
 	return ErrNotFound
 }
+
+// ---- 资源（转发 explorer 的内容寻址存取） ----
+
+// HasAsset 资源是否已在本地。
+func (c *Collection) HasAsset(hash string) bool { return c.ex.HasAsset(hash) }
+
+// SaveAsset 按内容寻址保存资源，返回 hash。
+func (c *Collection) SaveAsset(hash string, data []byte) (string, error) {
+	return c.ex.SaveAsset(hash, data)
+}
+
+// AssetPath 资源的本地路径。
+func (c *Collection) AssetPath(hash string) string { return c.ex.AssetPath(hash) }
 
 // ---- 明确不支持（viva 没有这些功能） ----
 

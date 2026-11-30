@@ -31,8 +31,67 @@ import (
 // Var 是环境变量。共享库的 EnvVar 已经带 UID（同步用的 ext_uid）与 Secret 标记。
 type Var = collection.EnvVar
 
-// Request 是请求文件。engine 只用到它的 HTTP 块与 Extra（保留未知字段）。
-type Request = collection.RequestFile
+// Request 是 engine 眼里的请求：**扁平的领域模型**（Name/URL/Path 都在顶层）。
+//
+// Wails 版的 engine 到处是 `req.Name` / `req.URL` / `req.Path`，而 viva 的文件结构是嵌套的
+// （Info.Name / HTTP.URL，且没有 Path 字段）—— 与其改 engine 的几十处访问，不如在这里
+// 保持它习惯的形状，读写时与 RequestFile 互转（Env 用的是同一套办法）。
+type Request struct {
+	UID      string
+	Path     string // 相对集合根
+	Name     string
+	Method   string
+	URL      string
+	Seq      int
+	Docs     string
+	Summary  string
+	Headers  []collection.KV
+	Params   []collection.KV
+	Body     collection.Body
+	Auth     *collection.Auth
+	Settings *collection.RequestSettings
+	Meta     collection.FileMeta
+	Extra    map[string]any
+}
+
+// RequestFromFile 把文件结构 + 相对路径转成扁平模型。
+func RequestFromFile(file *collection.RequestFile, path string) *Request {
+	if file == nil {
+		return nil
+	}
+	return &Request{
+		UID: file.Meta.UID, Path: path,
+		Name: file.Info.Name, Seq: file.Info.Seq,
+		Method: file.HTTP.Method, URL: file.HTTP.URL,
+		Docs: file.Docs, Summary: file.Summary,
+		Headers: file.HTTP.Headers, Params: file.HTTP.Params,
+		Body: file.HTTP.Body, Auth: file.HTTP.Auth,
+		Settings: file.Settings, Meta: file.Meta, Extra: file.Extra,
+	}
+}
+
+// ToFile 转回文件结构（保留 uids / baseRev / 未知顶层字段）。
+func (r *Request) ToFile() *collection.RequestFile {
+	if r == nil {
+		return nil
+	}
+	file := &collection.RequestFile{}
+	file.Info.Name = r.Name
+	file.Info.Seq = r.Seq
+	file.Meta = r.Meta
+	file.Meta.UID = r.UID
+	file.Docs = r.Docs
+	file.Summary = r.Summary
+	file.HTTP.Method = r.Method
+	file.HTTP.URL = r.URL
+	file.HTTP.Headers = r.Headers
+	file.HTTP.Params = r.Params
+	file.HTTP.Body = r.Body
+	file.HTTP.Auth = r.Auth
+	file.Settings = r.Settings
+	file.Extra = r.Extra
+	return file
+}
 
 // Node 是索引里的一条，直接复用 internal/index 的结构（它的字段就是同步需要的全部）。
 type Node = index.Node
@@ -152,6 +211,12 @@ func FieldMappingHash(fm FieldMapping) string {
 	return ContentHash([]byte(strings.Join(keys, "\n")))
 }
 
+// ConflictKindExample 是响应示例类冲突的标记。
+const ConflictKindExample = "example"
+
+// ConflictKindDoc 是文档类冲突的标记。
+const ConflictKindDoc = "doc"
+
 // ConflictKindEnv 是环境类冲突的标记（服务端返回 conflict 时用于生成冲突副本名）。
 const ConflictKindEnv = "env"
 
@@ -259,17 +324,17 @@ func SyncExtra(r *Request) string {
 	extra := map[string]any{
 		extraKeyDesc:       r.Docs,
 		extraKeySummary:    r.Summary,
-		extraKeyHeaders:    marshalKVList(r.HTTP.Headers),
-		extraKeyParams:     marshalKVList(r.HTTP.Params),
+		extraKeyHeaders:    marshalKVList(r.Headers),
+		extraKeyParams:     marshalKVList(r.Params),
 		extraKeyRetType:    "",
 		extraKeyRetParams:  "",
 		extraKeyRetSample:  "",
-		extraKeyBodyType:   r.HTTP.Body.Type,
-		extraKeyBody:       r.HTTP.Body.Raw,
-		extraKeyBodyForm:   r.HTTP.Body.Form,
-		extraKeyBodyDescs:  r.HTTP.Body.Descs,
-		extraKeyBodyFields: r.HTTP.Body.Fields,
-		extraKeyAuth:       r.HTTP.Auth,
+		extraKeyBodyType:   r.Body.Type,
+		extraKeyBody:       r.Body.Raw,
+		extraKeyBodyForm:   r.Body.Form,
+		extraKeyBodyDescs:  r.Body.Descs,
+		extraKeyBodyFields: r.Body.Fields,
+		extraKeyAuth:       r.Auth,
 		extraKeySettings:   r.Settings,
 	}
 	// r.Extra 里是 viva 保留的未知/扩展字段（脚本、断言、响应文档…）：
@@ -296,4 +361,53 @@ func marshalKVList(rows []collection.KV) string {
 		return ""
 	}
 	return string(raw)
+}
+
+// ApplySyncExtra 把服务端下来的 extra JSON 写回请求（SyncExtra 的逆操作）。
+// 只覆盖它认识的键；不认识的留给 r.Extra 原样保留，避免丢字段。
+func ApplySyncExtra(r *Request, extra string) error {
+	if r == nil || strings.TrimSpace(extra) == "" {
+		return nil
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(extra), &raw); err != nil {
+		return fmt.Errorf("解析同步 extra: %w", err)
+	}
+	if v, ok := raw[extraKeyDesc].(string); ok {
+		r.Docs = v
+	}
+	if v, ok := raw[extraKeySummary].(string); ok {
+		r.Summary = v
+	}
+	if v, ok := raw[extraKeyHeaders].(string); ok && v != "" {
+		var rows []collection.KV
+		if json.Unmarshal([]byte(v), &rows) == nil {
+			r.Headers = rows
+		}
+	}
+	if v, ok := raw[extraKeyParams].(string); ok && v != "" {
+		var rows []collection.KV
+		if json.Unmarshal([]byte(v), &rows) == nil {
+			r.Params = rows
+		}
+	}
+	if v, ok := raw[extraKeyBodyType].(string); ok {
+		r.Body.Type = v
+	}
+	if v, ok := raw[extraKeyBody].(string); ok {
+		r.Body.Raw = v
+	}
+	// 其余键（脚本 / 断言 / 响应文档…）原样留在 Extra 里。
+	if r.Extra == nil {
+		r.Extra = map[string]any{}
+	}
+	for key, value := range raw {
+		switch key {
+		case extraKeyDesc, extraKeySummary, extraKeyHeaders, extraKeyParams,
+			extraKeyBodyType, extraKeyBody:
+			continue
+		}
+		r.Extra[key] = value
+	}
+	return nil
 }

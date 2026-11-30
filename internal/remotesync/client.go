@@ -220,6 +220,8 @@ func (c *Client) FetchAsset(rawURL string) ([]byte, error) {
 
 // sameOriginAssetURL 把相对地址补全为服务端地址；绝对地址必须同源，
 // 且路径只能是 /uploads/* 或 /api/file/*（文档图片仅有的两种合法形态）。
+func (c *Client) SameOriginAssetURL(raw string) (string, error) { return c.sameOriginAssetURL(raw) }
+
 func (c *Client) sameOriginAssetURL(raw string) (string, error) {
 	base, err := url.Parse(c.BaseURL)
 	if err != nil {
