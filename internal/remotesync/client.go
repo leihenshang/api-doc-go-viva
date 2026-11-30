@@ -11,9 +11,12 @@ package remotesync
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -132,6 +135,117 @@ func (c *Client) Push(req *PushReq) (*PushResp, error) {
 	var out PushResp
 	err := c.do(http.MethodPost, "/api/sync/push", req, &out)
 	return &out, err
+}
+
+// maxAssetBytes 单张文档图片的下载上限（与服务端上传上限同量级）。
+const maxAssetBytes = 32 << 20
+
+// UploadAsset 上传一张文档图片（multipart POST /api/file/upload），返回服务端 URL 与 sha256。
+// 服务端会再校验扩展名、文件头与大小上限，并按内容寻址登记。
+func (c *Client) UploadAsset(data []byte, filename string) (string, string, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := fw.Write(data); err != nil {
+		return "", "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", "", err
+	}
+	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/file/upload", &buf)
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", "", fmt.Errorf("上传图片失败：%w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSyncBody))
+	if err != nil {
+		return "", "", err
+	}
+	var wrap struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			URL  string `json:"url"`
+			Hash string `json:"hash"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &wrap); err != nil {
+		return "", "", fmt.Errorf("上传响应解析失败：%.200s", raw)
+	}
+	if wrap.Code != 200 || wrap.Data.URL == "" {
+		return "", "", fmt.Errorf("服务端拒绝上传图片：%s", wrap.Msg)
+	}
+	return wrap.Data.URL, wrap.Data.Hash, nil
+}
+
+// FetchAsset 拉服务端**同源**的文档图片（/uploads/* 或 /api/file/<hash>）。
+// 外链一律拒绝：既不把令牌发给第三方域名，也不做 SSRF。
+func (c *Client) FetchAsset(rawURL string) ([]byte, error) {
+	full, err := c.sameOriginAssetURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodGet, full, nil)
+	if err != nil {
+		return nil, err
+	}
+	// /uploads 是公开路由，/api/file 需要令牌；同源时统一带上不增加暴露面。
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("下载图片失败：%w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("下载图片失败：HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAssetBytes))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("图片内容为空")
+	}
+	return data, nil
+}
+
+// sameOriginAssetURL 把相对地址补全为服务端地址；绝对地址必须同源，
+// 且路径只能是 /uploads/* 或 /api/file/*（文档图片仅有的两种合法形态）。
+func (c *Client) sameOriginAssetURL(raw string) (string, error) {
+	base, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return "", fmt.Errorf("服务端地址无效：%w", err)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("图片地址无效：%w", err)
+	}
+	full := u
+	if u.IsAbs() {
+		if !strings.EqualFold(u.Host, base.Host) {
+			return "", errors.New("不是同步服务端同源地址")
+		}
+	} else {
+		if !strings.HasPrefix(raw, "/") {
+			return "", errors.New("图片地址必须是站内绝对路径")
+		}
+		full = base.ResolveReference(u)
+	}
+	switch {
+	case strings.HasPrefix(full.Path, "/uploads/"), strings.HasPrefix(full.Path, "/api/file/"):
+		return full.String(), nil
+	default:
+		return "", fmt.Errorf("不支持的图片地址：%s", full.Path)
+	}
 }
 
 // do 发一次请求并解开 {code,msg,data} 包装：服务端所有接口都是这个信封。

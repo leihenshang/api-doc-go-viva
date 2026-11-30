@@ -178,3 +178,50 @@ func TestClientAgainstDevServer(t *testing.T) {
 		t.Fatalf("Changes: %v", err)
 	}
 }
+
+// 文档图片：只认同源且路径在 /uploads/ 或 /api/file/ 下，外链一律拒绝。
+func TestSameOriginAssetURL(t *testing.T) {
+	c := New("http://127.0.0.1:9090", "tok", "")
+	ok := []string{
+		"/uploads/ab12.png",
+		"http://127.0.0.1:9090/api/file/ab12",
+		"/api/file/cd34",
+	}
+	for _, raw := range ok {
+		if _, err := c.sameOriginAssetURL(raw); err != nil {
+			t.Fatalf("%q 应被接受：%v", raw, err)
+		}
+	}
+	bad := []string{
+		"https://evil.example.com/uploads/a.png", // 跨域
+		"/api/other/a.png",                       // 路径不合法
+		"relative.png",                           // 不是站内绝对路径
+	}
+	for _, raw := range bad {
+		if _, err := c.sameOriginAssetURL(raw); err == nil {
+			t.Fatalf("%q 应被拒绝", raw)
+		}
+	}
+}
+
+// 上传走 multipart，服务端返回的 url/hash 要原样带出。
+func TestUploadAssetReadsURLAndHash(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/file/upload" {
+			t.Errorf("意外的请求 %s %s", r.Method, r.URL.Path)
+		}
+		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "multipart/form-data") {
+			t.Errorf("应走 multipart，实际 %q", ct)
+		}
+		_, _ = w.Write([]byte(`{"code":200,"msg":"success","data":{"url":"/uploads/ab12.png","hash":"ab12"}}`))
+	}))
+	defer srv.Close()
+
+	u, h, err := New(srv.URL, "tok", "").UploadAsset([]byte("png-bytes"), "a.png")
+	if err != nil {
+		t.Fatalf("UploadAsset: %v", err)
+	}
+	if u != "/uploads/ab12.png" || h != "ab12" {
+		t.Fatalf("返回值不对：%q %q", u, h)
+	}
+}

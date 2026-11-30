@@ -183,7 +183,10 @@ func (m *Model) exampleLabel(file string) string {
 	for _, item := range m.exRows {
 		if item.File == file {
 			// 示例名带时间戳，原样塞进下拉会把控件撑到面板外、把「保存响应」挤掉。
-			return truncateLabel(item.Name, 12)
+			// 留 11 而不是 12：下拉的可用宽度比这个字数略窄，多一个字符会被渲染层
+			// 再截一次，模型给的 label 与画面对不上（TestResponseExamplesSaveSwitchDelete
+			// 就是按画面文字点选的）。
+			return truncateLabel(item.Name, 11)
 		}
 	}
 	return "当前响应"
