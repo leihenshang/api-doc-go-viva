@@ -563,6 +563,34 @@ func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
 		})
 	}
 	menu.Separator()
+	if menu.Item("公共参数…").Icon(IconSliders).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openDefaults()
+		})
+	}
+	if menu.Item("字段字典…").Icon(IconSliders).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openFieldMappings()
+		})
+	}
+	if menu.Item("同步设置…").Icon(IconCloud).Clicked() {
+		c.After(func() {
+			if m.active != root && root >= 0 && root < len(m.roots) {
+				m.activateRoot(root)
+			}
+			m.openSyncSection()
+			m.ui.syncOn = m.syncBindOf().Enabled
+			m.ui.syncDialogOpen = true
+			m.invalidator.Invalidate()
+		})
+	}
+	menu.Separator()
 	if menu.Item("运行集合…").Icon(IconSend).Clicked() {
 		c.After(func() {
 			if m.active != root && root >= 0 && root < len(m.roots) {

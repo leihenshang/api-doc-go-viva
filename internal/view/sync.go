@@ -72,16 +72,22 @@ func (m *Model) saveSyncBind() {
 		m.ui.syncNote = "请填写服务端地址"
 		return
 	}
-	if m.ui.syncProjectID == 0 {
-		m.ui.syncNote = "请先选一个服务端项目"
-		return
-	}
+	// 没选项目也允许保存：地址与令牌是有价值的配置，不该被「必须先把项目拉下来」
+	// 卡住（那一步原来还有个「拉项目」按钮，现在没了）。
+	// 没项目时保存成「未启用」——地址与令牌留下，选好项目再开开关。
+	unbound := m.ui.syncProjectID == 0
 	bind := m.syncBindOf()
 	bind.Linked = true
 	// 第一次保存绑定视为打开开关：用户点了「保存绑定」就是要它生效。
-	bind.Enabled = true
+	// 没有项目时例外：没目标可同步，开着只会每轮报错。
+	bind.Enabled = !unbound
 	bind.ServerURL = url
 	bind.ProjectID = m.ui.syncProjectID
+	if unbound {
+		defer func() {
+			m.ui.syncNote = "已保存地址与令牌；选好项目后可启用同步"
+		}()
+	}
 	bind.Mode = syncengine.ModeOf(m.ui.syncMode)
 	bind.Token = strings.TrimSpace(m.ui.syncToken)
 	if bind.Token == "" && !bind.TokenLocked {

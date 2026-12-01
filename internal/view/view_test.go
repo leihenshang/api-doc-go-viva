@@ -3760,8 +3760,11 @@ func TestCollectionDefaultsDialog(t *testing.T) {
 	model := New(col, "", nil)
 	driver := openWindow(t, model)
 
-	// 概览页的「公共参数」入口。
-	click(t, driver, "公共参数")
+	// 「公共参数」入口现在在集合右键菜单里（弹层在无头驱动下不好点），直接调方法。
+	// 这条用例要验的是弹窗本身与保存链路，不是入口位置。
+	model.openDefaults()
+	model.invalidator.Invalidate()
+	pump(t, driver)
 	pump(t, driver)
 	if !model.ui.defaultsOpen {
 		t.Fatalf("应打开公共参数弹窗：%v", painted(driver))

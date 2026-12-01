@@ -42,7 +42,6 @@ func (m *Model) overviewPage(c ui.C) {
 				if ui.Button(c, "新建请求").Icon(IconPlus).Weight(gfx.WeightRegular).Clicked() {
 					m.openNewRequest()
 				}
-				m.overviewActions(c)
 			})
 			ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
 				for _, hint := range overviewHints {
@@ -53,7 +52,6 @@ func (m *Model) overviewPage(c ui.C) {
 			})
 			ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
 				FontSize(11).Muted().Color(theme.MutedForeground)
-			m.overviewManageRow(c)
 			ui.Spacer(c)
 		})
 	})

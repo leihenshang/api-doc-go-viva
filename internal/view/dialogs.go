@@ -1812,11 +1812,8 @@ func (m *Model) settingsSync(c ui.C) {
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
 		formLabel(c, "访问令牌")
-		// 这一行还有「拉项目」按钮：输入框收窄，否则表单行超宽会把标签压成「访」。
-		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴 PAT 或登录令牌").Width(px(180))
-		if ui.Button(c, "拉项目").Outline().Small().Clicked() {
-			c.After(m.fetchSyncProjects)
-		}
+		// 不再有「拉项目」按钮：令牌填好直接保存，项目列表由保存动作自己去取。
+		ui.TextField(c, &m.ui.syncToken, "访问令牌", "粘贴 PAT 或登录令牌").Width(px(260))
 		ui.Spacer(c)
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
@@ -1841,7 +1838,7 @@ func (m *Model) settingsSync(c ui.C) {
 	ui.Divider(c)
 	ui.Text(c, "服务端项目").FontSize(fs(11)).Muted()
 	if len(m.ui.syncProjects) == 0 {
-		hint := "点上面的「拉项目」从服务端取列表。"
+		hint := "保存后会自动从服务端拉取项目列表。"
 		if bind.Linked && bind.ProjectID > 0 {
 			hint = "当前已绑定项目 #" + strconv.FormatUint(bind.ProjectID, 10) + "。"
 		}

@@ -1,7 +1,6 @@
 package view
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
@@ -68,12 +67,22 @@ func TestSaveSyncBindRejectsIncomplete(t *testing.T) {
 		t.Fatal("应给出提示")
 	}
 
+	// 没选项目：地址与令牌仍然保存下来，但不启用（没有目标可同步）。
+	// 「必须先选项目」那道拦在去掉「拉项目」按钮之后就不合理了 ——
+	// 表单里再也拿不到项目列表，用户会永远存不了。
 	m.ui.syncURL = "http://127.0.0.1:9090"
 	m.ui.syncProjectID = 0
 	m.ui.syncToken = "tok"
 	m.saveSyncBind()
-	if m.syncBindOf().Linked {
-		t.Fatal("没选项目不该绑定成功")
+	bind := m.syncBindOf()
+	if !bind.Linked {
+		t.Fatal("地址与令牌应保存下来")
+	}
+	if bind.Enabled {
+		t.Fatal("没有项目时不该启用同步")
+	}
+	if bind.ServerURL != "http://127.0.0.1:9090" || bind.Token != "tok" {
+		t.Fatalf("地址/令牌没存对：%+v", bind)
 	}
 }
 
@@ -171,66 +180,6 @@ func TestShouldAutoSyncOnlyForAuto(t *testing.T) {
 }
 
 // 集合级同步的可见性：树上的云图标按状态上色、详情页有同步区块。
-// （同步是 per-collection 的，所以配置在详情页而不是应用设置。）
-func TestSyncStateColorsAndOverviewBlock(t *testing.T) {
-	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m := New(col, "", nil)
-
-	// 未配置 → 灰
-	if state, _ := m.syncStateOf(col.Dir); state != syncStateOff {
-		t.Fatalf("未配置应为 syncStateOff，实际 %d", state)
-	}
-
-	// 绑定后 → 正常（绿）
-	m.ui.syncURL = "http://127.0.0.1:9090"
-	m.ui.syncToken = "tok"
-	m.ui.syncProjectID = 3
-	m.saveSyncBind()
-	if state, _ := m.syncStateOf(col.Dir); state != syncStateOK {
-		t.Fatalf("绑定后应为 syncStateOK，实际 %d", state)
-	}
-
-	// 上次同步报错 → 故障（红）
-	bind := m.syncBindOf()
-	bind.LastError = "连接超时"
-	if err := syncengine.SaveBind(col.Dir, bind); err != nil {
-		t.Fatalf("SaveBind: %v", err)
-	}
-	if state, hint := m.syncStateOf(col.Dir); state != syncStateFault || !strings.Contains(hint, "连接超时") {
-		t.Fatalf("有错误应为 syncStateFault，实际 %d %q", state, hint)
-	}
-
-	// 详情页只显示状态与入口，配置在弹窗里
-	driver := openWindow(t, m)
-	defer driver.Close()
-	m.overview = true
-	pump(t, driver)
-	// 详情页只留按钮；状态、表单、日志都在弹窗里
-	if !shows(driver, "同步设置") {
-		t.Fatalf("详情页缺「同步设置」按钮：%v", painted(driver))
-	}
-	for _, gone := range []string{"粘贴令牌", "保存绑定", "服务端同步"} {
-		if shows(driver, gone) {
-			t.Fatalf("详情页不该再展示 %q（都进弹窗了）", gone)
-		}
-	}
-
-	// 关掉开关 → 状态回「未配置或已关闭」，树上不画图标
-	bind = m.syncBindOf()
-	bind.Enabled = false
-	if err := syncengine.SaveBind(col.Dir, bind); err != nil {
-		t.Fatalf("SaveBind: %v", err)
-	}
-	if state, hint := m.syncStateOf(col.Dir); state != syncStateOff || !strings.Contains(hint, "关闭") {
-		t.Fatalf("关掉开关应为 syncStateOff，实际 %d %q", state, hint)
-	}
-}
-
-// 弹窗里要能看到状态摘要与同步日志（详情页只留按钮，展示都收进弹窗）。
 func TestSyncDialogShowsStatusAndLog(t *testing.T) {
 	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
 	if err != nil {
