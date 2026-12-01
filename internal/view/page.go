@@ -660,7 +660,7 @@ func (m *Model) tabItem(c ui.C, tab *tabState, slot int, active bool) {
 			row.Background(theme.Hover)
 		}
 		row.Children(func() {
-			if tab.entry != nil && tab.entry.Kind == explorer.KindHTTP {
+			if tab.entry != nil && tab.entry.Kind != explorer.KindGRPC {
 				ui.Text(c, tab.entry.Method).FontSize(fs(9)).Mono().Muted()
 			} else if tab.scratch {
 				ui.Text(c, tab.req.method).FontSize(fs(9)).Mono().Muted()
@@ -730,7 +730,10 @@ func (m *Model) detail(c ui.C, entry *explorer.Entry) {
 		m.docDetail(c, entry)
 		return
 	}
-	if entry.Kind != explorer.KindHTTP {
+	// 只有 gRPC 走这套只用一种协议的视图。原来写的是「!= KindHTTP」，
+	// 那是「非 HTTP 即 gRPC」的老假设 —— 加了 sse / websocket 之后就不成立了
+	// （它们与 http 共用地址栏和九个分段，只是发送与响应展示不同）。
+	if entry.Kind == explorer.KindGRPC {
 		ui.Column(c).Fill().Pad(px(20)).Gap(px(12)).Children(func() {
 			ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
 				methodBadge(c, entry)

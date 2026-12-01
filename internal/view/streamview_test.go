@@ -38,14 +38,8 @@ http:
 	return dir, "stream.yml"
 }
 
-// TODO(未完成)：这三个用例现在全部失败 —— 打开 sse 请求后，请求页落到了 gRPC 视图
-// （画面里有「缺少 grpc 段」），说明 page.go 里选 gRPC 分支的条件不是
-// 「Kind == KindGRPC」而是别的判断，sse/ws 被误判进去了。
-// 定位到确切条件后应先让它走 HTTP 视图（地址栏 + 九分段），三个用例才会绿。
-// 先 Skip 标明状态，不拿假绿盖住。
 // 流式请求在响应区要显示「首字节 / 条数 / 总时长」，正文是事件列表。
 func TestStreamResponseRendersEvents(t *testing.T) {
-	t.Skip("sse 请求页误入 gRPC 分支，见文件头 TODO")
 	dir, rel := writeSSECollection(t)
 	col, err := explorer.Load(dir)
 	if err != nil {
@@ -94,7 +88,6 @@ func TestStreamResponseRendersEvents(t *testing.T) {
 
 // 流式进行中（还没有任何事件）显示加载态，不是「暂无数据」。
 func TestStreamLoadingStateShowsSpinner(t *testing.T) {
-	t.Skip("sse 请求页误入 gRPC 分支，见文件头 TODO")
 	dir, _ := writeSSECollection(t)
 	col, err := explorer.Load(dir)
 	if err != nil {
@@ -124,7 +117,6 @@ func TestStreamLoadingStateShowsSpinner(t *testing.T) {
 
 // 流结束后没有事件：显示空态。
 func TestStreamEmptyStateAfterFinish(t *testing.T) {
-	t.Skip("sse 请求页误入 gRPC 分支，见文件头 TODO")
 	dir, _ := writeSSECollection(t)
 	col, err := explorer.Load(dir)
 	if err != nil {

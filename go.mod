@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/bufbuild/protocompile v0.14.1
+	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20260926152631-39ec2650adc9
 	github.com/google/uuid v1.6.0
 	github.com/leihenshang/api-doc-go-share v0.15.3

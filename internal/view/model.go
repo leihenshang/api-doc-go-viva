@@ -1400,7 +1400,13 @@ func (m *Model) start(entry *explorer.Entry) {
 					lastPush = time.Now()
 				}
 			}
-			s := send.StreamSSE(streamCtx, plan, sink)
+			// 按类型选协议：WebSocket 握手不同，不能走 SSE 那条。
+			var s send.Stream
+			if payload != nil && payload.Info.Type == explorer.KindWS {
+				s = send.StreamWS(streamCtx, plan, sink)
+			} else {
+				s = send.StreamSSE(streamCtx, plan, sink)
+			}
 			out, stream = s.Outcome, &s
 			snap := append([]send.StreamEvent(nil), s.Events...)
 			m.streamLive.Store(&snap)

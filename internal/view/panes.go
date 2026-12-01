@@ -601,7 +601,7 @@ func (m *Model) docsPreview(c ui.C) {
 // responsePanel 是请求页下方的响应区：状态行固定，正文滚动。
 func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 	theme := c.Theme()
-	if entry.Kind == explorer.KindHTTP {
+	if entry.Kind != explorer.KindGRPC {
 		if ui.Shortcut(c, ui.Primary, "f") {
 			c.After(m.openFind)
 		}
@@ -619,7 +619,7 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 			// 也不能让 200 被压成 0 宽——那是这一栏最要紧的信息。
 			ui.Text(c, "响应").FontSize(fs(12)).Bold().Shrink(0)
 			switch {
-			case entry.Kind != explorer.KindHTTP:
+			case entry.Kind == explorer.KindGRPC:
 				ui.Text(c, "gRPC 只读").FontSize(fs(11)).Muted().Shrink(0)
 			case isStreamEntry(entry) && (m.streamBusy || len(m.streamEvents()) > 0):
 				// 流式：首字节是这一栏最要紧的数字，条数与总时长跟着。
@@ -654,12 +654,12 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 			}
 			ui.Spacer(c)
 			// 右上角两个下拉，与 Wails 版同位置：切「看哪一份」+ 存 / 删当前这份。
-			if entry.Kind == explorer.KindHTTP {
+			if entry.Kind != explorer.KindGRPC {
 				m.examplePicker(c)
 			}
 		})
 		// 第二行：分段在左，格式化/复制在右。分开是因为挤在一行时窄栏会把状态码顶掉。
-		if entry.Kind == explorer.KindHTTP {
+		if entry.Kind != explorer.KindGRPC {
 			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 				ui.Tabs(c, &m.respTab, respTabs, respTabLabel).Line().Grow(0)
 				ui.Spacer(c)
@@ -679,25 +679,25 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 		// 连接信息单独一行：塞进上面那行会和「保存 / 原始 / 复制」抢宽度
 		// （实测 434 宽时按钮的包围盒直接落到窗口外），而这一行只放它自己，
 		// 窄栏用省略号截断即可。
-		if entry.Kind == explorer.KindHTTP && m.hasResp {
+		if entry.Kind != explorer.KindGRPC && m.hasResp {
 			if info := m.connInfo(false); info != "" {
 				ui.Text(c, info).FontSize(fs(10)).Mono().Muted().FillWidth().Ellipsis()
 			}
 		}
-		if m.find.open && entry.Kind == explorer.KindHTTP {
+		if m.find.open && entry.Kind != explorer.KindGRPC {
 			m.findBar(c)
 		}
 		// 断言与脚本结果紧跟状态行：跑完就能看到成败，不用滚到底部找。
-		if entry.Kind == explorer.KindHTTP && (len(m.assertOut) > 0 || m.scriptErr != "") {
+		if entry.Kind != explorer.KindGRPC && (len(m.assertOut) > 0 || m.scriptErr != "") {
 			m.assertSummary(c)
 		}
 		body := ui.Scroll(c).Grow(1).FillWidth()
 		m.scrollToFind(body)
 		body.Children(func() {
 			switch {
-			case entry.Kind != explorer.KindHTTP:
+			case entry.Kind == explorer.KindGRPC:
 				ui.Text(c, "验证版只读展示 gRPC 元数据，不发起调用。").FontSize(fs(11)).Muted()
-			case isStreamEntry(entry) && (m.streamBusy || len(m.streamEvents()) > 0 || (m.stream != nil && m.stream.Err != "")):
+			case isStreamEntry(entry) && (m.streamBusy || m.stream != nil || len(m.streamEvents()) > 0):
 				m.streamBody(c)
 				// 挂在流末尾：连不上 / 中途断开时用户要能看到原因。
 				if m.stream != nil && m.stream.Err != "" {

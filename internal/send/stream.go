@@ -13,8 +13,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // 流的上限：长连接没有自然结束点，不设上限会把内存吃干。
@@ -277,6 +280,122 @@ func handshakeOutcome(resp *http.Response, redirects int, sentURL string, elapse
 	}
 	if resp.TLS != nil {
 		out.TLS = tlsLabel(resp)
+	}
+	return out
+}
+
+// StreamWS 连一个 WebSocket 并逐条收消息。
+//
+// 复用 build：变量替换、认证头、代理、mTLS 都在里面；把 scheme 换成 ws/wss 即可。
+// 首版语义：连上后一直收，直到用户停止或对端关闭。连上后可以手动发消息（SendWS）。
+func StreamWS(ctx context.Context, plan Plan, sink func(StreamEvent)) Stream {
+	start := time.Now()
+	out := Stream{}
+	coll := newCollector(sink)
+
+	req, missing, err := build(ctx, plan)
+	if err != nil {
+		out.Err = err.Error()
+		out.Missing = missing
+		return out
+	}
+	out.Missing = missing
+	target, err := wsURL(req.URL)
+	if err != nil {
+		out.Err = err.Error()
+		return out
+	}
+	client, _, err := newClient(plan)
+	if err != nil {
+		out.Err = err.Error()
+		return out
+	}
+	conn, resp, err := websocket.Dial(ctx, target, &websocket.DialOptions{
+		HTTPClient: client,
+		HTTPHeader: wsHeader(req.Header),
+	})
+	if err != nil {
+		out.Err = "连接 WebSocket: " + err.Error()
+		if resp != nil {
+			out.Outcome = handshakeOutcome(resp, 0, target, time.Since(start))
+		}
+		coll.add(StreamEvent{Kind: "error", At: time.Since(start), Data: out.Err})
+		out.Events = coll.events
+		return out
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if resp != nil {
+		out.Outcome = handshakeOutcome(resp, 0, target, time.Since(start))
+	}
+	coll.add(StreamEvent{Kind: "open", At: time.Since(start)})
+
+	for {
+		if ctx.Err() != nil {
+			out.Stopped = true
+			_ = conn.Close(websocket.StatusNormalClosure, "client stop")
+			break
+		}
+		kind, payload, err := conn.Read(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				out.Stopped = true
+				break
+			}
+			// 对端正常关闭不算失败。
+			if status := websocket.CloseStatus(err); status != -1 {
+				break
+			}
+			out.Err = err.Error()
+			coll.add(StreamEvent{Kind: "error", At: time.Since(start), Data: out.Err})
+			break
+		}
+		label := "text"
+		if kind == websocket.MessageBinary {
+			label = "binary"
+		}
+		coll.add(StreamEvent{
+			Kind: "message", At: time.Since(start), Name: label,
+			Data: string(payload), Size: len(payload),
+		})
+	}
+
+	out.Events = coll.events
+	out.Dropped = coll.dropped
+	coll.add(StreamEvent{Kind: "close", At: time.Since(start), Code: 1000, Reason: closeReason(out)})
+	out.Events = coll.events
+	return out
+}
+
+// wsURL 把 http(s) 地址换成 ws(s)：请求文件里写 http 地址更自然（和 http 请求一致），
+// 连接时再换协议。
+func wsURL(u *url.URL) (string, error) {
+	if u == nil {
+		return "", fmt.Errorf("WebSocket 地址为空")
+	}
+	out := *u
+	switch strings.ToLower(out.Scheme) {
+	case "ws", "wss":
+		// 已经是 ws 形态，原样用
+	case "https":
+		out.Scheme = "wss"
+	case "http", "":
+		out.Scheme = "ws"
+	default:
+		return "", fmt.Errorf("不支持的 WebSocket 协议：%s", out.Scheme)
+	}
+	return out.String(), nil
+}
+
+// wsHeader 把 http.Header 转成 websocket 的握手头（去掉 host 这类由库自己填的）。
+func wsHeader(header http.Header) http.Header {
+	out := make(http.Header, len(header))
+	for name, values := range header {
+		switch http.CanonicalHeaderKey(name) {
+		case "Host", "Connection", "Upgrade", "Sec-Websocket-Key",
+			"Sec-Websocket-Version", "Sec-Websocket-Extensions":
+			continue
+		}
+		out[name] = values
 	}
 	return out
 }

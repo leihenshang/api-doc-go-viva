@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/leihenshang/api-doc-go-share/collection"
 )
 
@@ -205,5 +207,107 @@ func TestStreamSSEDropsBeyondLimit(t *testing.T) {
 	}
 	if out.Dropped == 0 {
 		t.Fatalf("超出上限应有丢弃计数（events=%d）", len(out.Events))
+	}
+}
+
+// pushServer 起一个 WebSocket 服务：连上后推两条消息再正常关闭。
+// 不写成 echo：客户端不发消息的话，echo 服务端永远不关，测试只能靠超时结束。
+func pushServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		ctx := r.Context()
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"n":1}`))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"n":2}`))
+		_ = conn.Close(websocket.StatusNormalClosure, "done")
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func wsPlan(srv *httptest.Server) Plan {
+	file := &collection.RequestFile{}
+	file.Info.Name = "推送"
+	file.Info.Type = "websocket"
+	file.HTTP.Method = "GET"
+	file.HTTP.URL = srv.URL + "/ws"
+	return Plan{File: file, Timeout: 5 * time.Second}
+}
+
+// 连上后能收到消息，对端正常关闭不算失败。
+func TestStreamWSReceivesMessages(t *testing.T) {
+	srv := pushServer(t)
+	out := StreamWS(context.Background(), wsPlan(srv), nil)
+
+	if out.Err != "" {
+		t.Fatalf("不该报错：%s", out.Err)
+	}
+	if out.MessageCount() != 2 {
+		t.Fatalf("应收到 2 条消息，实际 %d（events=%+v）", out.MessageCount(), out.Events)
+	}
+	messages := []StreamEvent{}
+	for _, event := range out.Events {
+		if event.Kind == "message" {
+			messages = append(messages, event)
+		}
+	}
+	if !strings.Contains(messages[0].Data, `"n":1`) {
+		t.Fatalf("第一条内容不对：%q", messages[0].Data)
+	}
+	if messages[0].Name != "text" {
+		t.Fatalf("消息类型应为 text，实际 %q", messages[0].Name)
+	}
+	// open / close 都要有，且 close 是正常码
+	var hasClose bool
+	for _, event := range out.Events {
+		if event.Kind == "close" && event.Code == 1000 {
+			hasClose = true
+		}
+	}
+	if !hasClose {
+		t.Fatalf("缺正常关闭事件：%+v", out.Events)
+	}
+	if out.Stopped {
+		t.Fatal("对端关闭不该标成「用户停止」")
+	}
+}
+
+// wsURL：http → ws、https → wss，已是 ws 的原样。
+func TestWSURLConversion(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"http://example.com/ws", "ws://example.com/ws"},
+		{"https://example.com/ws", "wss://example.com/ws"},
+		{"ws://example.com/ws", "ws://example.com/ws"},
+	}
+	for _, tc := range cases {
+		u, err := url.Parse(tc.in)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tc.in, err)
+		}
+		got, err := wsURL(u)
+		if err != nil {
+			t.Fatalf("wsURL %s: %v", tc.in, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s → %s，期望 %s", tc.in, got, tc.want)
+		}
+	}
+}
+
+// wsURL：http → ws、https → wss，已是 ws 的原样。
+
+// 连不上时要报错（不是静默成功）。
+func TestStreamWSConnectFailure(t *testing.T) {
+	plan := Plan{File: &collection.RequestFile{}, Timeout: time.Second}
+	plan.File.Info.Type = "websocket"
+	plan.File.HTTP.Method = "GET"
+	plan.File.HTTP.URL = "http://127.0.0.1:1/ws"
+	out := StreamWS(context.Background(), plan, nil)
+	if out.Err == "" {
+		t.Fatalf("连不上应报错：%+v", out.Events)
 	}
 }
