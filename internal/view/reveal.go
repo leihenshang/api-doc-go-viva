@@ -43,3 +43,30 @@ func (m *Model) revealRoot(root int) {
 	// 失败不弹窗：文件管理器没装时用户自己会看到「没反应」，
 	// 比在界面上抛一句「gio: not found」更少干扰。
 }
+
+// repoLabel / repoURL 是「关于」页展示的仓库地址。
+const (
+	repoLabel = "leifengyang/api-doc-go"
+	repoURL   = "https://github.com/leifengyang/api-doc-go"
+)
+
+// openURL 用系统浏览器打开一个地址（与 revealDir 同思路：只 Start 不 Wait）。
+func openURL(url string) {
+	if url == "" {
+		return
+	}
+	var command *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		command = exec.Command("open", url)
+	case "windows":
+		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		if _, err := exec.LookPath("gio"); err == nil {
+			command = exec.Command("gio", "open", url)
+		} else {
+			command = exec.Command("xdg-open", url)
+		}
+	}
+	_ = command.Start()
+}

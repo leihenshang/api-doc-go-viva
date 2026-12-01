@@ -89,28 +89,6 @@ func TestNewRequestValidatesName(t *testing.T) {
 		t.Fatalf("校验通过后应落盘：%v", err)
 	}
 }
-
-// TestSettingsLocalDescriptions 设置「本地数据」的三条信息用 ui/descriptions 呈现。
-func TestSettingsLocalDescriptions(t *testing.T) {
-	col, err := explorer.Load(writeCollection(t, "http://example.invalid"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	model := New(col, "", nil)
-	driver := openWindow(t, model)
-
-	click(t, driver, "设置")
-	pump(t, driver)
-	click(t, driver, "设置分区 本地数据")
-	pump(t, driver)
-	for _, want := range []string{"集合目录", "偏好文件", "当前环境"} {
-		if !shows(driver, want) {
-			t.Fatalf("本地数据缺 %q：%v", want, painted(driver))
-		}
-	}
-}
-
-// TestFailTextShownAndCopyable 传输失败的原因用 typography 显示：标签在、原因在、能复制。
 func TestFailTextShownAndCopyable(t *testing.T) {
 	// 127.0.0.1:1 必然连不上，制造传输错误（不是 4xx/5xx）。
 	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))

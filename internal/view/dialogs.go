@@ -248,8 +248,6 @@ func (m *Model) settingsDialog(c ui.C) {
 					case 1:
 						m.settingsNetwork(c)
 					case 2:
-						m.settingsLocal(c)
-					case 3:
 						m.settingsAbout(c)
 					case 4:
 						m.settingsSync(c)
@@ -277,7 +275,7 @@ func (m *Model) settingsDialog(c ui.C) {
 }
 
 // settingsSections 是设置左侧的分区顺序（只列软件设置本身）。
-var settingsSections = []string{"外观", "网络与安全", "本地数据", "关于"}
+var settingsSections = []string{"外观", "网络与安全", "关于"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
 var formLabelWidth float32 = 90
@@ -941,13 +939,62 @@ func (m *Model) mcpAllowList(c ui.C) {
 
 // settingsAbout 是「关于」：版本与输入法现状。
 func (m *Model) settingsAbout(c ui.C) {
-	ui.Text(c, "关于").FontSize(fs(12)).Bold().Muted()
-	ui.Text(c, "api-doc-go "+appVersion).FontSize(fs(13))
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		ui.Text(c, "版本").FontSize(fs(12)).Bold().Muted()
+		ui.Text(c, "api-doc-go "+appVersion).FontSize(fs(11)).Mono().Muted()
+		ui.Spacer(c)
+	})
+
 	ui.Divider(c)
-	ui.Text(c, "输入法").FontSize(fs(12)).Bold().Muted()
-	ui.Wrap(c, m.ui.imeDetail).Width(settingsBodyWidth).FontSize(fs(11)).Muted()
-	ui.Wrap(c, "Viva 的 Linux 后端只支持 IBus；复制粘贴中文可用（Ctrl+C / Ctrl+V）。").
-		Width(settingsBodyWidth).FontSize(fs(11)).Muted()
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		ui.Text(c, "GitHub 仓库").FontSize(fs(12)).Bold().Muted()
+		ui.Text(c, "问题反馈、更新日志与源码").FontSize(fs(10)).Muted()
+		ui.Spacer(c)
+		if ui.Button(c, repoLabel).Icon(IconGlobe).Ghost().Small().
+			Tooltip(repoURL + "（用浏览器打开）").Clicked() {
+			c.After(func() { _ = revealDir(""); openURL(repoURL) })
+		}
+	})
+	ui.Wrap(c, repoURL).Width(settingsBodyWidth).FontSize(fs(10)).Muted().Mono()
+
+	ui.Divider(c)
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		ui.Text(c, "配置目录").FontSize(fs(12)).Bold().Muted()
+		ui.Text(c, "主题、超时、上次环境等本机偏好").FontSize(fs(10)).Muted()
+		ui.Spacer(c)
+		if ui.Button(c, "打开").Icon(IconFolderOpen).Ghost().Small().Clicked() {
+			c.After(func() {
+				if dir, err := settings.Dir(); err == nil {
+					_ = revealDir(dir)
+				}
+			})
+		}
+	})
+	if dir, err := settings.Dir(); err == nil {
+		ui.Wrap(c, dir).Width(settingsBodyWidth).FontSize(fs(10)).Muted().Mono()
+	}
+
+	ui.Divider(c)
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		ui.Text(c, "更新").FontSize(fs(12)).Bold().Muted()
+		ui.Text(c, "从 GitHub Releases 取最新版本号").FontSize(fs(10)).Muted()
+		ui.Spacer(c)
+		label := "检查更新"
+		if m.ui.updateBusy {
+			label = "检查中…"
+		}
+		if ui.Button(c, label).Icon(IconImport).Outline().Small().Disabled(m.ui.updateBusy).Clicked() {
+			c.After(m.checkUpdate)
+		}
+		if m.ui.updateURL != "" {
+			if ui.Button(c, "打开发布页").Icon(IconGlobe).Outline().Small().Clicked() {
+				c.After(m.openUpdatePage)
+			}
+		}
+	})
+	if m.ui.updateNote != "" {
+		ui.Text(c, m.ui.updateNote).FontSize(fs(11)).Muted()
+	}
 }
 
 // mockRuleDialog 编辑一条请求的桩规则：状态码、延迟与整段响应体覆盖。

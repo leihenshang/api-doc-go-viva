@@ -655,40 +655,6 @@ func TestThemeTogglePersists(t *testing.T) {
 		t.Fatal("点「切换到日间」后应切回浅色")
 	}
 }
-
-// TestSettingsDialogShowsIMEStatus 设置面板要如实说明输入法现状。
-func TestSettingsDialogShowsIMEStatus(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "opencollection.yml"), "opencollection: 1.0.0\n")
-	col, err := explorer.Load(dir)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	model := New(col, "", nil)
-	driver := openWindow(t, model)
-
-	click(t, driver, "设置")
-	pump(t, driver)
-	if !shows(driver, "外观") || !shows(driver, "关于") {
-		t.Fatalf("设置面板缺少分区导航：%v", painted(driver))
-	}
-	// 「关于」分区里才显示输入法现状。
-	click(t, driver, "设置分区 关于")
-	pump(t, driver)
-	if !shows(driver, "输入法") {
-		t.Fatalf("关于分区应显示输入法：%v", painted(driver))
-	}
-	if model.ui.imeDetail == "" {
-		t.Fatal("应探测输入法状态")
-	}
-	click(t, driver, "完成")
-	pump(t, driver)
-	if model.ui.settingsOpen {
-		t.Fatal("点「完成」应关闭设置")
-	}
-}
-
-// TestCreateDocThenEditAndPreview 走新建 → 编辑 → 保存 → 预览：文件真的落盘、预览真的是排版后的标题。
 func TestCreateDocThenEditAndPreview(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "opencollection.yml"), "opencollection: 1.0.0\ninfo:\n  name: 文档集合\n")
