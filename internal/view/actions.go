@@ -995,6 +995,14 @@ func (m *Model) openCollection(dir string) {
 func (m *Model) confirmInit() {
 	dir := m.ui.pendingDir
 	m.ui.initOpen = false
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		m.ui.openErr = err.Error()
+		m.ui.pathOpen = true
+		m.ui.pathText = dir
+		m.invalidator.Invalidate()
+		return
+	}
 	if err := explorer.InitCollection(dir, ""); err != nil {
 		m.ui.openErr = err.Error()
 		m.ui.pathOpen = true
@@ -1003,6 +1011,28 @@ func (m *Model) confirmInit() {
 		return
 	}
 	m.openCollection(dir)
+	m.selectInitialEnvAfterInit(abs)
+}
+
+// selectInitialEnvAfterInit 只给刚「初始化并打开」的集合选首个可用环境。
+//
+// 新目录在 settings.Envs 里还没有记录，adoptCollection/installRoot 会把 envName
+// 留空；此时点「环境设置…」会提示「先选一个环境」，尽管初始化已经建了默认环境。
+// 只在确认初始化这条路径上补选，已有集合仍走 settings.Envs[col.Dir] 的记忆；
+// applyEnv 按 m.col.Dir 记偏好，不会把别的集合根的环境带过来。
+func (m *Model) selectInitialEnvAfterInit(dir string) {
+	if m.col == nil || m.col.Dir != dir || m.envName != "" {
+		return
+	}
+	// ListEnvs 只读 environments/*.yml（全局变量在集合根的 globals.yml，不在其中），
+	// 这里仍显式跳过空名与 GlobalsName，避免将来列表扩展后误把全局当成集合环境。
+	for _, name := range m.ui.envs {
+		if name == "" || name == explorer.GlobalsName {
+			continue
+		}
+		m.applyEnv(name)
+		return
+	}
 }
 
 // rememberRecent 把集合目录记进「最近打开」：最新在前、去重、最多 8 条。

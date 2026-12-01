@@ -278,7 +278,9 @@ func (m *Model) settingsDialog(c ui.C) {
 var settingsSections = []string{"外观", "网络与安全", "关于"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
-var formLabelWidth float32 = 90
+// 112 而非 90：标签后要挂行尾 ⓘ（「默认超时（秒）」这类长文字 + 14px 图标 + 间距），
+// 窄了会把提示图标挤出标签列；同一分区所有行共用这一列宽，控件仍然对齐。
+var formLabelWidth float32 = 112
 
 // historyVisibleMax 是历史面板一次最多铺多少条：每行六七个元素，
 // 300 条全渲染会明显拖慢打开速度，剩下的引导用户用搜索。
@@ -302,7 +304,7 @@ var formRowWidth float32 = 360
 // 换行文本必须拿到一个确定宽度才会真的换行（Percent 在这里按对话框算，不按内容区）。
 var settingsBodyWidth float32 = 556
 
-// formLabel 是设置表单左侧的标签：固定 90px 的列，文字靠右，右缘贴着控件。
+// formLabel 是设置表单左侧的标签：定宽列，文字靠右，右缘贴着控件。
 // 用一个定宽的 Row 兜住（而不是给 Text 设 Width + TextEnd：那样 TextEnd 会把
 // 文本矩形整体挪位，不同长度的标签反而对不齐）。
 func formLabel(c ui.C, text string) {
@@ -311,11 +313,21 @@ func formLabel(c ui.C, text string) {
 	})
 }
 
-// hintTip 在设置行尾放一个感叹号：这一行的说明收进悬停气泡。
+// formLabelTipped 是带 ⓘ 的设置表单标签：文字与提示一起右对齐到标签列右缘，
+// 提示紧贴文字之后。清单要求 tips 放到行标题后边，所以不再写到控件行尾。
+// 文字与提示同处一个定宽 Row，不同长度的标签右缘仍落在同一竖线上。
+func formLabelTipped(c ui.C, text, tip string) {
+	ui.Row(c).Width(formLabelWidth).Gap(px(6)).Justify(ui.End).Children(func() {
+		ui.Text(c, text).FontSize(fs(11)).Muted()
+		hintTip(c, tip)
+	})
+}
+
+// hintTip 画一个 ⓘ：说明收进悬停气泡，图标紧跟在所属行的标题文字之后。
 //
 // 表单内容区只有五百来像素宽，原来的整段说明是一行不换行的 Text，长句直接被
 // 右边缘切掉（「集合进 git 也只留密文」之后全看不见）。气泡由 viva 画在最上层，
-// 按 MaxWidth 自动换行，放在控件右侧，既不挡输入也不再撑破表单。
+// 按 MaxWidth 自动换行；图标放在标题后，既不挡输入也不再撑破表单。
 func hintTip(c ui.C, text string) {
 	id := ui.ID(c)
 	ui.Icon(c, IconInfo).Size(px(14), px(14)).Shrink(0).
@@ -329,53 +341,41 @@ func hintTip(c ui.C, text string) {
 func (m *Model) settingsAppearance(c ui.C) {
 	ui.Text(c, "外观").FontSize(fs(12)).Bold().Muted()
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "主题")
+		formLabelTipped(c, "主题", "切换后立即生效，并写入本地偏好；Markdown 预览的配色一起切换。")
 		ui.Choice(c, &m.ui.themePick, themeOptions, func(i int) string { return themeNames[i] })
-		ui.Spacer(c)
-		hintTip(c, "切换后立即生效，并写入本地偏好；Markdown 预览的配色一起切换。")
 	})
 	// 五档选项比一行表单宽：单独加宽，否则标签列会被挤没。
 	ui.Row(c).Width(formRowWidth + px(80)).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "界面缩放")
+		formLabelTipped(c, "界面缩放", "按比例放大或缩小整个界面：文字、控件、行高、侧栏与弹窗一起变，立即生效并写入偏好。")
 		ui.Choice(c, &m.ui.scalePick, scaleOptions, func(pct int) string { return scaleLabel(pct) })
-		ui.Spacer(c)
-		hintTip(c, "按比例放大或缩小整个界面：文字、控件、行高、侧栏与弹窗一起变，立即生效并写入偏好。")
 	})
 	// Choice 在声明时就写回了 scalePick（百分比）：这里跟随切换，立即按新比例重排。
 	if pct := m.ui.scalePick; pct != m.settings.UIScalePercent() {
 		m.setUIScale(pct)
 	}
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "请求 / 响应分栏")
+		formLabelTipped(c, "请求 / 响应分栏", "「左右」适合宽屏对照；拖动中间的分隔条可调整大小，切换后立即生效。")
 		ui.Choice(c, &m.ui.splitSide, splitOptions, func(i int) string { return splitNames[i] })
-		ui.Spacer(c)
-		hintTip(c, "「左右」适合宽屏对照；拖动中间的分隔条可调整大小，切换后立即生效。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "文档打开")
+		formLabelTipped(c, "文档打开", "默认只显示预览（全宽）；选「编辑」就是左边写 Markdown、右边看效果。文档页右上角的按钮可以随时临时切换。")
 		ui.Choice(c, &m.ui.docSplitPick, docOptions, func(i int) string { return docNames[i] })
-		ui.Spacer(c)
-		hintTip(c, "默认只显示预览（全宽）；选「编辑」就是左边写 Markdown、右边看效果。文档页右上角的按钮可以随时临时切换。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "自动保存")
+		formLabelTipped(c, "自动保存", "开着：最后一次编辑停这么久就写回集合（与 Ctrl+S 等价）。"+
+			"关掉：改动只存成草稿，重开还能捡回来，但集合文件不动。")
 		ui.Switch(c, &m.ui.autoSave, "自动保存").Changed()
 		ui.Text(c, "停顿").FontSize(fs(11)).Muted()
 		ui.TextField(c, &m.ui.autoSaveSec, "间隔", "2").Width(px(56))
 		ui.Text(c, "秒").FontSize(fs(11)).Muted()
-		ui.Spacer(c)
-		hintTip(c, "开着：最后一次编辑停这么久就写回集合（与 Ctrl+S 等价）。"+
-			"关掉：改动只存成草稿，重开还能捡回来，但集合文件不动。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "启动窗口")
-		ui.Switch(c, &m.ui.startMaximized, "启动时最大化")
-		ui.Spacer(c)
-		hintTip(c, "开着：下次启动直接铺满整个工作区（最大化，标题栏与窗口按钮都还在，不是无边框全屏）；"+
+		formLabelTipped(c, "启动窗口", "开着：下次启动直接铺满整个工作区（最大化，标题栏与窗口按钮都还在，不是无边框全屏）；"+
 			"关掉：按上次的浮动尺寸打开。")
+		ui.Switch(c, &m.ui.startMaximized, "启动时最大化")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "关闭窗口")
+		formLabelTipped(c, "关闭窗口", "开着时点关闭只把窗口收到托盘，进程继续跑；托盘不可用的桌面会自动退回「关窗即退出」。")
 		if ui.Switch(c, &m.ui.closeToTray, "关闭窗口时收到托盘").Changed() {
 			// 开关就是图标的开关：关掉时把托盘图标摘掉，不留一个点不开的图标。
 			if m.ui.closeToTray {
@@ -384,8 +384,6 @@ func (m *Model) settingsAppearance(c ui.C) {
 				m.removeTray()
 			}
 		}
-		ui.Spacer(c)
-		hintTip(c, "开着时点关闭只把窗口收到托盘，进程继续跑；托盘不可用的桌面会自动退回「关窗即退出」。")
 	})
 	// 托盘状态是「结果」不是「说明」：它得一直看得见，所以留在表单里，但要换行。
 	ui.Wrap(c, m.trayHint()).Width(settingsBodyWidth).FontSize(fs(11)).Muted()
@@ -395,49 +393,37 @@ func (m *Model) settingsAppearance(c ui.C) {
 func (m *Model) settingsNetwork(c ui.C) {
 	ui.Text(c, "网络与安全").FontSize(fs(12)).Bold().Muted()
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "默认超时（秒）")
+		formLabelTipped(c, "默认超时（秒）", "请求文件里的 settings.timeout 显式设置时优先于这里。")
 		ui.TextField(c, &m.ui.timeoutText, "默认超时", "20").Width(px(90)).Changed()
-		ui.Spacer(c)
-		hintTip(c, "请求文件里的 settings.timeout 显式设置时优先于这里。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "跟随重定向")
+		formLabelTipped(c, "跟随重定向", "请求文件里的 settings.followRedirects 显式设置时优先于这里。")
 		ui.Switch(c, &m.ui.follow, "跟随重定向").Changed()
-		ui.Spacer(c)
-		hintTip(c, "请求文件里的 settings.followRedirects 显式设置时优先于这里。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "忽略证书校验")
+		formLabelTipped(c, "忽略证书校验", "只用于自签 / 内网证书调试；请求文件里的 settings.insecureSsl 显式设置时优先于这里。")
 		ui.Switch(c, &m.ui.insecure, "忽略证书校验").Changed()
-		ui.Spacer(c)
-		hintTip(c, "只用于自签 / 内网证书调试；请求文件里的 settings.insecureSsl 显式设置时优先于这里。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "加密敏感值")
-		ui.Switch(c, &m.ui.sealSecrets, "加密保存敏感值").Changed()
-		ui.Spacer(c)
-		hintTip(c, "敏感值（环境里的 secret 变量）落盘时用 AES-256-GCM 加密，密钥在配置目录（0600），"+
+		formLabelTipped(c, "加密敏感值", "敏感值（环境里的 secret 变量）落盘时用 AES-256-GCM 加密，密钥在配置目录（0600），"+
 			"与集合分开：集合进 git 也只留密文。关掉后新保存的值变回明文，已有的密文仍可读。")
+		ui.Switch(c, &m.ui.sealSecrets, "加密保存敏感值").Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "保存 Cookie")
+		formLabelTipped(c, "保存 Cookie", "开着时响应的 Cookie 会存本机，下次发同一域名的请求自动带上；不写进集合。")
 		ui.Switch(c, &m.ui.persistCookies, "保存 Cookie").Changed()
-		ui.Spacer(c)
-		hintTip(c, "开着时响应的 Cookie 会存本机，下次发同一域名的请求自动带上；不写进集合。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "代理地址")
+		formLabelTipped(c, "代理地址", "留空即直连；支持 http / https / socks5。")
 		ui.TextField(c, &m.ui.proxyText, "代理地址", "http://127.0.0.1:7890").Grow(1).Changed()
-		hintTip(c, "留空即直连；支持 http / https / socks5。")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
 		formLabel(c, "客户端证书")
 		ui.TextField(c, &m.ui.clientCertText, "客户端证书", "client.crt（PEM）").Grow(1).Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabel(c, "客户端私钥")
+		formLabelTipped(c, "客户端私钥", "证书与私钥都填才启用双向 TLS。")
 		ui.TextField(c, &m.ui.clientKeyText, "客户端私钥", "client.key（PEM）").Grow(1).Changed()
-		hintTip(c, "证书与私钥都填才启用双向 TLS。")
 	})
 }
 
@@ -718,29 +704,27 @@ func (m *Model) mcpDialog(c ui.C) {
 					mcpRowLabel(c, "启用服务")
 					ui.Switch(c, &m.ui.mcpEnabled, "启用 MCP 服务").Changed()
 					ui.Slot(c).Width(px(24))
-					mcpRowLabel(c, "监听地址")
+					mcpRowLabelTipped(c, "监听地址", "地址留空或只写端口时按回环 127.0.0.1 监听。")
 					ui.TextField(c, &m.ui.mcpAddr, "监听地址", settings.DefaultMCPAddr).
 						FillWidth().Changed()
-					hintTip(c, "地址留空或只写端口时按回环 127.0.0.1 监听。")
 				})
 				// 浏览器来源紧跟在「启用服务 / 监听地址」这一栏下面。
 				ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
-					mcpRowLabel(c, "浏览器来源")
+					mcpRowLabelTipped(c, "浏览器来源", "浏览器里的 MCP 客户端发请求会带 Origin 头：这里列出允许的来源（逗号分隔），"+
+						"留空则一律拒绝。命令行客户端不带 Origin，不受影响。")
 					ui.TextField(c, &m.ui.mcpOrigins, "浏览器来源", "留空 = 拒绝浏览器").
 						FillWidth().Changed()
-					hintTip(c, "浏览器里的 MCP 客户端发请求会带 Origin 头：这里列出允许的来源（逗号分隔），"+
-						"留空则一律拒绝。命令行客户端不带 Origin，不受影响。")
 				})
 				// 两个权限开关同行（需求 3）：说明收进 tips，删掉常驻文字与安全提示条。
 				ui.Row(c).FillWidth().Gap(px(10)).Items(ui.Center).Children(func() {
-					mcpRowLabel(c, "权限选项")
+					// 两个开关各带一条说明：ⓘ 都跟在行标题「权限选项」后（提示文案一字不改）。
+					mcpRowLabelTipped(c, "权限选项",
+						"只读：不暴露请求与写磁盘的工具",
+						"关掉后写工具直接执行，不再询问")
 					ui.Switch(c, &m.ui.mcpReadOnly, "只读模式").Changed()
-					hintTip(c, "只读：不暴露请求与写磁盘的工具")
 					// 两组开关之间留一点距离，否则四个控件连成一句。
 					ui.Slot(c).Width(px(18))
 					ui.Switch(c, &m.ui.mcpConsentOff, "写操作确认").Changed()
-					hintTip(c, "关掉后写工具直接执行，不再询问")
-					ui.Spacer(c)
 				})
 				// 只有真的起不来才占一行；正常运行时不再有状态条（需求 1）。
 				if m.mcp.err != "" {
@@ -879,14 +863,26 @@ func (m *Model) mcpSectionTitle(c ui.C, title string) {
 	})
 }
 
-// mcpRowLabelWidth 是 MCP 面板里标签列的宽度：比设置面板的 90 窄，
-// 因为这些标签左对齐（不是右对齐到列尾），短一些也不会显得空。
-const mcpRowLabelWidth float32 = 64
+// mcpRowLabelWidth 是 MCP 面板里标签列的宽度：标签左对齐（不是右对齐到列尾），
+// 但要容得下「浏览器来源」这样的长文字 + ⓘ（以及「权限选项」一行的两个 ⓘ），
+// 所以用 92；同一面板所有行共用这一列宽，控件仍从同一条竖线起排。
+const mcpRowLabelWidth float32 = 92
 
 // mcpRowLabel 是左对齐的定宽标签：控件从同一条竖线起排，输入框再用 FillWidth 吃满。
 func mcpRowLabel(c ui.C, text string) {
 	ui.Row(c).Width(px(mcpRowLabelWidth)).Children(func() {
 		ui.Text(c, text).FontSize(fs(11)).Muted()
+	})
+}
+
+// mcpRowLabelTipped 是带 ⓘ 的 MCP 行标签：提示紧跟在标题文字之后。
+// tips 可传多条（「权限选项」一行有两个开关，各自带一条说明），提示文案原样保留。
+func mcpRowLabelTipped(c ui.C, text string, tips ...string) {
+	ui.Row(c).Width(px(mcpRowLabelWidth)).Gap(px(6)).Children(func() {
+		ui.Text(c, text).FontSize(fs(11)).Muted()
+		for _, tip := range tips {
+			hintTip(c, tip)
+		}
 	})
 }
 

@@ -45,9 +45,11 @@ func (m *Model) revealRoot(root int) {
 }
 
 // repoLabel / repoURL 是「关于」页展示的仓库地址。
+//
+// 图标按钮的文案与可点击打开的地址都来自这里，改仓库时两处一起改。
 const (
-	repoLabel = "leifengyang/api-doc-go"
-	repoURL   = "https://github.com/leifengyang/api-doc-go"
+	repoLabel = "leihenshang/api-doc-go-viva"
+	repoURL   = "https://github.com/leihenshang/api-doc-go-viva"
 )
 
 // openURL 用系统浏览器打开一个地址（与 revealDir 同思路：只 Start 不 Wait）。
