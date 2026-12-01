@@ -3131,7 +3131,10 @@ run:
 	pump(t, driver)
 
 	// 改点别的东西再保存——保存是从草稿重建文件的，最容易把 run: 弄丢。
+	// 地址里的 query 现在要跟着进参数表（地址栏改动走的是同一条 syncParamsFromURL），
+	// 落盘时 url 只留 base、query 全在 params 段，否则发送会把同名参数拼两遍。
 	model.req.url = "http://127.0.0.1:1/login?v=2"
+	model.syncParamsFromURL()
 	model.saveRequest()
 	pump(t, driver)
 
@@ -3142,8 +3145,11 @@ run:
 	if !strings.Contains(string(raw), "run:") || !strings.Contains(string(raw), "$.data.token") {
 		t.Fatalf("保存请求把运行规则冲掉了：\n%s", raw)
 	}
-	if !strings.Contains(string(raw), "v=2") {
-		t.Fatalf("地址没保存成功：\n%s", raw)
+	if !strings.Contains(string(raw), "url: http://127.0.0.1:1/login\n") {
+		t.Fatalf("落盘的地址应只留 base：\n%s", raw)
+	}
+	if !strings.Contains(string(raw), "name: v") || !strings.Contains(string(raw), `value: "2"`) {
+		t.Fatalf("地址里的 query 应进参数表：\n%s", raw)
 	}
 }
 

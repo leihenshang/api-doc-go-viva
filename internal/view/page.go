@@ -305,6 +305,44 @@ func (m *Model) collectionLabel(index int) string {
 	return name
 }
 
+// envMenuItemKind 是环境下拉里一项的种类。
+type envMenuItemKind int
+
+const (
+	// envItemSeparator 是分隔条（看不见的横线，也可能「根本不该有」）。
+	envItemSeparator envMenuItemKind = iota
+	// envItemEnv 是某个环境（点一下切过去）。
+	envItemEnv
+	// envItemSettings 是「环境设置…」，永远排在最后。
+	envItemSettings
+)
+
+// envMenuItem 是环境下拉里的一项：种类 + 环境名（只有 envItemEnv 用得到）。
+type envMenuItem struct {
+	kind envMenuItemKind
+	name string
+}
+
+// envMenuItems 是环境下拉的项序列：先是环境列表，列表非空时补一条分隔条，
+// 最后永远是「环境设置…」。
+//
+// 为什么要抽成纯函数：用户报的正是「没有环境时顶上多两条横线」，而分隔条不是
+// 可交互元素、也不进无障碍快照（Snapshot 只有 Hits / Labels），绘制期怎么画
+// 在用例里看不见。把「画什么」变成一串可枚举的项之后，绘制期只剩一层机械翻译，
+// 用例就能直接断言「没有环境时序列里一个分隔条都没有、有环境时正好一条」。
+func (m *Model) envMenuItems() []envMenuItem {
+	items := make([]envMenuItem, 0, len(m.ui.envs)+2)
+	for _, name := range m.ui.envs {
+		items = append(items, envMenuItem{kind: envItemEnv, name: name})
+	}
+	// 分隔条只在真有环境列表时才加：没有环境时菜单里只有「环境设置…」一项，
+	// 上面顶横线全是噪音。
+	if len(items) > 0 {
+		items = append(items, envMenuItem{kind: envItemSeparator})
+	}
+	return append(items, envMenuItem{kind: envItemSettings})
+}
+
 // envPicker 是环境下拉：只有环境列表与「环境设置…」。
 // 放在标签栏右侧，与请求页同在内容区，不再是标题栏的一部分。
 func (m *Model) envPicker(c ui.C) {
@@ -332,20 +370,26 @@ func (m *Model) envPicker(c ui.C) {
 		}
 		if m.envMenuOpen {
 			ui.Menu(c, envButton, &m.envMenuOpen, func(menu *ui.MenuItems) {
-				for _, name := range m.ui.envs {
-					envName := name
-					item := menu.Item(envName)
-					if envName == m.envName {
-						item.Checked(true)
+				// 画什么由 envMenuItems 决定，这里只把每一项翻译成 viva 的调用。
+				for _, entry := range m.envMenuItems() {
+					switch entry.kind {
+					case envItemSeparator:
+						menu.Separator()
+					case envItemEnv:
+						envName := entry.name
+						item := menu.Item(envName)
+						if envName == m.envName {
+							item.Checked(true)
+						}
+						if item.Clicked() {
+							c.After(func() { m.applyEnv(envName) })
+						}
+					case envItemSettings:
+						// 没有环境时这一项也照样可点：它就是去环境管理里新建的入口。
+						if menu.Item("环境设置…").Icon(IconGear).Clicked() {
+							c.After(func() { m.openEnvEditorFor(m.envName) })
+						}
 					}
-					if item.Clicked() {
-						c.After(func() { m.applyEnv(envName) })
-					}
-				}
-				menu.Separator()
-				menu.Separator()
-				if menu.Item("环境设置…").Icon(IconGear).Clicked() {
-					c.After(func() { m.openEnvEditorFor(m.envName) })
 				}
 			})
 		}
@@ -855,7 +899,7 @@ func (m *Model) requestPane(c ui.C) {
 				case tabDocs:
 					m.docsTab(c)
 				default:
-					m.kvEditor(c, &m.req.params, "添加参数")
+					m.paramsTab(c)
 				}
 				if m.req.err != "" {
 					ui.Text(c, m.req.err).FontSize(fs(11)).Color(c.Theme().Danger)

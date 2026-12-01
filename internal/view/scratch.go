@@ -36,7 +36,8 @@ func (m *Model) scratchFile() *collection.RequestFile {
 	if file.HTTP.Method == "" {
 		file.HTTP.Method = "GET"
 	}
-	file.HTTP.URL = strings.TrimSpace(m.req.url)
+	// 与落盘一致：地址只留 base，query 全在参数段，避免发送时同名参数拼两遍。
+	file.HTTP.URL = baseURL(m.req.url)
 	file.HTTP.Params = kvFromEditor(m.req.params)
 	file.HTTP.Headers = kvFromEditor(m.req.headers)
 	file.HTTP.Body.Form = kvFromEditor(m.req.form)

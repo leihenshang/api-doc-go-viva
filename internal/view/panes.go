@@ -32,9 +32,67 @@ func (m *Model) requestTitle(c ui.C, entry *explorer.Entry) {
 			ui.Text(c, "未保存").FontSize(fs(11)).Color(c.Theme().Danger)
 		}
 	})
-	if summary := strings.TrimSpace(m.req.summary); summary != "" {
-		ui.Text(c, summary).FontSize(fs(12)).Muted().Ellipsis()
+	m.summaryLine(c)
+}
+
+// summaryLine 是标题下方的接口概述：平时是一行淡色文字，点一下就原地变成输入框。
+//
+// 概述是「这个接口干什么用的」，属于接口本身，所以放在标题下面而不是藏在
+// 「文档」分段里；「文档」分段里的概述输入保留，两处绑的是同一个 m.req.summary。
+//
+// 编辑态只在本帧退出一次：回车（Submitted）或失焦（输入框曾经拿到焦点、这一帧
+// 焦点不在它身上）都回到文本态。summaryFocus 这个闩是必须的 —— 请求焦点的
+// 那一帧焦点还没落地，没有它刚进编辑态就立刻退出了。
+func (m *Model) summaryLine(c ui.C) {
+	summary := strings.TrimSpace(m.req.summary)
+	if !m.ui.summaryEditing {
+		text := summary
+		if text == "" {
+			text = "添加概述"
+		}
+		line := ui.Text(c, text).FontSize(fs(12)).Muted().Ellipsis().
+			Hit(ui.ID(c), "接口概述").Tooltip("点击编辑接口概述")
+		if line.Clicked() {
+			c.After(m.beginSummaryEdit)
+		}
+		return
 	}
+	field := ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").FillWidth().AutoFocus()
+	if field.Changed() {
+		m.markEdited()
+	}
+	focused := false
+	if canvas := c.Canvas(); canvas != nil {
+		focused = canvas.Focused() == field.N().ID
+	}
+	switch {
+	case field.Submitted():
+		m.ui.summaryFocus = false
+		c.After(func() {
+			m.endSummaryEdit()
+			m.markEdited()
+		})
+	case focused:
+		m.ui.summaryFocus = true
+	case m.ui.summaryFocus:
+		// 焦点曾经在输入框上、这一帧走了：用户点了别处，收回到文本态。
+		c.After(m.endSummaryEdit)
+	}
+}
+
+// beginSummaryEdit 把标题下方的概述换成输入框（下一帧它会自动拿走焦点）。
+func (m *Model) beginSummaryEdit() {
+	m.ui.summaryEditing, m.ui.summaryFocus = true, false
+	m.invalidator.Invalidate()
+}
+
+// endSummaryEdit 回到文本态：内容留在 m.req.summary 里，保存链路不变。
+func (m *Model) endSummaryEdit() {
+	if !m.ui.summaryEditing {
+		return
+	}
+	m.ui.summaryEditing, m.ui.summaryFocus = false, false
+	m.invalidator.Invalidate()
 }
 
 // requestBar 是地址栏：方法 + 地址，紧跟「保存请求」「发送」两个动作，
@@ -53,6 +111,9 @@ func (m *Model) requestBar(c ui.C, entry *explorer.Entry) {
 		address := ui.TextField(c, &m.req.url, "地址", "{{host}}/api/users").Grow(1)
 		if m.varTipField(address, m.req.url).Changed() {
 			m.markEdited()
+			// 地址里写了 query 就同步解析进「请求参数」表；只读地址、不回写地址，
+			// 免得用户打字时光标被挪走。
+			m.syncParamsFromURL()
 			// 地址一变就重算候选：环境变量名 + 集合里已有 URL。
 			m.refreshURLSuggest()
 		}
@@ -186,6 +247,9 @@ func (m *Model) urlSuggest(c ui.C, anchor ui.Box) {
 				if row.Clicked() {
 					c.After(func() {
 						m.req.url = text
+						// 候选里带 query 时同样要进参数表：保存时地址只留 base，
+						// 不解析就等于把 query 丢了。
+						m.syncParamsFromURL()
 						m.urlPopoverOpen = false
 						m.markEdited()
 						m.invalidator.Invalidate()
@@ -198,6 +262,20 @@ func (m *Model) urlSuggest(c ui.C, anchor ui.Box) {
 
 // kvEditor 是表格式键值编辑：表头 + 每行（启用 / 名称 / 值 / 说明 / 删除）+ 底部添加。
 func (m *Model) kvEditor(c ui.C, rows *[]*kvRow, addLabel string) {
+	m.kvEditorWith(c, rows, addLabel, nil)
+}
+
+// kvEditorWith 与 kvEditor 相同，只是行内容（启用 / 名称 / 值）变了以后多调一次 onChange。
+//
+// 「请求参数」用它把改动实时拼回地址栏的 query 段；请求头 / 表单没有对应关系，
+// 照旧走 kvEditor（onChange 为 nil）。说明列不算内容，改它不触发回调。
+func (m *Model) kvEditorWith(c ui.C, rows *[]*kvRow, addLabel string, onChange func()) {
+	edited := func() {
+		m.markEdited()
+		if onChange != nil {
+			onChange()
+		}
+	}
 	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 		ui.Slot(c).Width(px(24))
 		// v0.6.8 的 Row 不再压缩子项：列宽用 Grow 比例分配，窄栏也能排下。
@@ -210,28 +288,28 @@ func (m *Model) kvEditor(c ui.C, rows *[]*kvRow, addLabel string) {
 		slot := index
 		ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 			if ui.Checkbox(c, &row.enabled, "").Changed() {
-				m.markEdited()
+				edited()
 			}
 			name := ui.TextField(c, &row.name, "名称", "name").Grow(2).MinWidth(0)
 			if m.varTipField(name, row.name).Changed() {
-				m.markEdited()
+				edited()
 			}
 			value := ui.TextField(c, &row.value, "值", "value").Grow(3).MinWidth(0)
 			if m.varTipField(value, row.value).Changed() {
-				m.markEdited()
+				edited()
 			}
 			if ui.TextField(c, &row.desc, "说明", "").Grow(2).MinWidth(0).Changed() {
 				m.markEdited()
 			}
 			m.rowMover(c, index, len(*rows), func(from, to int) {
 				if moveItem(*rows, from, to) {
-					m.markEdited()
+					edited()
 				}
 			})
 			if ui.Button(c, "删除").Icon(IconTrash).Outline().IconOnly().Tooltip("删除这一行").Clicked() {
 				c.After(func() {
 					*rows = append((*rows)[:slot], (*rows)[slot+1:]...)
-					m.markEdited()
+					edited()
 				})
 			}
 		})
@@ -239,9 +317,14 @@ func (m *Model) kvEditor(c ui.C, rows *[]*kvRow, addLabel string) {
 	ui.Row(c).FillWidth().Children(func() {
 		if ui.Button(c, addLabel).Icon(IconPlus).Ghost().Clicked() {
 			*rows = append(*rows, &kvRow{enabled: true})
-			m.markEdited()
+			edited()
 		}
 	})
+}
+
+// paramsTab 是「请求参数」分段：参数表的每次改动都实时拼回地址栏的 query 段。
+func (m *Model) paramsTab(c ui.C) {
+	m.kvEditorWith(c, &m.req.params, "添加参数", m.syncURLFromParams)
 }
 
 // rowActionWidth 是表格行尾「上移 / 下移 + 删除」三颗小按钮占的宽度（表头用它留位）。

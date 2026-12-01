@@ -568,6 +568,12 @@ type workspaceUI struct {
 	newEnvOpen     bool
 	newEnvName     string
 	newEnvErr      string
+
+	// summaryEditing 是「标题下方的概述正在原地编辑」这个界面状态（不参与集合语义）。
+	// summaryFocus 记住输入框是否已经拿到过焦点：请求焦点的那一帧焦点还没落地，
+	// 少了它刚进编辑态就会被判成「失焦」立刻退出。
+	summaryEditing bool
+	summaryFocus   bool
 }
 
 // Model 一次运行的界面状态。

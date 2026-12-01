@@ -1017,7 +1017,7 @@ func (m *Model) confirmInit() {
 // selectInitialEnvAfterInit 只给刚「初始化并打开」的集合选首个可用环境。
 //
 // 新目录在 settings.Envs 里还没有记录，adoptCollection/installRoot 会把 envName
-// 留空；此时点「环境设置…」会提示「先选一个环境」，尽管初始化已经建了默认环境。
+// 留空，于是初始化的那个默认环境虽然已经建好却不会被选中（用户会以为没建）。
 // 只在确认初始化这条路径上补选，已有集合仍走 settings.Envs[col.Dir] 的记忆；
 // applyEnv 按 m.col.Dir 记偏好，不会把别的集合根的环境带过来。
 func (m *Model) selectInitialEnvAfterInit(dir string) {
@@ -1358,6 +1358,15 @@ func (m *Model) loadRequestDraft(entry *explorer.Entry) {
 	}
 	draft.loadExtras(explorer.ReadExtras(entry.Payload))
 	m.req = draft
+	// 地址里带的 query 先并进参数表，再把**显示用**的地址按参数表重建：
+	// 界面一进来地址与参数表就是一致的，保存时地址只留 base，参数只发一遍。
+	if _, query, _, hasQuery := splitAddress(draft.url); hasQuery {
+		m.req.params = mergeLoadedQuery(m.req.params, queryPairs(query))
+	}
+	m.syncURLFromParams()
+	// 切请求不该把「概述编辑中」的状态带过来。
+	m.ui.summaryEditing = false
+	m.ui.summaryFocus = false
 	// 记下磁盘基线：保存前靠它发现「文件被别人改过」。
 	if m.col != nil {
 		if hash, err := explorer.HashRequest(m.col.Dir, entry.File); err == nil {
@@ -1414,7 +1423,9 @@ func (m *Model) applyDraftToFile(file *collection.RequestFile) {
 	if file.HTTP.Method == "" {
 		file.HTTP.Method = "GET"
 	}
-	file.HTTP.URL = strings.TrimSpace(m.req.url)
+	// 只写 base：query 全在 params 段里。send.build 会先解析地址自己的 query
+	// 再把参数行 Add 进去，两边都写就会同名参数发两遍。
+	file.HTTP.URL = baseURL(m.req.url)
 	file.HTTP.Params = kvFromEditor(m.req.params)
 	file.HTTP.Headers = kvFromEditor(m.req.headers)
 	file.HTTP.Body.Form = kvFromEditor(m.req.form)
@@ -1497,7 +1508,7 @@ func (m *Model) applyEnv(name string) {
 
 // refreshEnvs 重新列出环境（新建/保存后调用）。
 func (m *Model) refreshEnvs() {
-	if m.col.Dir == "" {
+	if m.col == nil || m.col.Dir == "" {
 		m.ui.envs = nil
 		m.syncEnvName()
 		return
@@ -1508,36 +1519,54 @@ func (m *Model) refreshEnvs() {
 		return
 	}
 	m.ui.envs = names
+	// 列表变了就校一次当前环境：集合有环境但偏好里没记住时，落到第一个，
+	// 否则按钮显示「无环境」、{{host}} 也解析不出来，而环境管理里却能看到环境。
+	m.syncEnvName()
 }
 
 // syncEnvName 让「当前环境」始终属于刚刷新的这份列表。
 //
-// 删光环境、或者切到一个没有同名环境的集合之后，旧名字不该还挂着：
-// 留着会让按钮显示别处的环境名，发送时还会拿旧变量去替换。
+// 两种情况都要校正：① 旧名字已不在列表里（删光环境、切到没有同名环境的集合）；
+// ② 根本没有当前环境（新集合、或偏好里没记住）。留着旧名字会让按钮显示别处的环境名、
+// 发送时拿旧变量去替换；而明明有环境却不选中，按钮会显示「无环境」，误导用户以为没环境。
+// 所以只要列表非空、当前名不在其中，就落到第一个。
 func (m *Model) syncEnvName() {
-	if m.envName == "" {
-		return
-	}
-	for _, name := range m.ui.envs {
-		if name == m.envName {
-			return
+	if m.envName != "" {
+		for _, name := range m.ui.envs {
+			if name == m.envName {
+				return
+			}
 		}
 	}
-	next := ""
-	if len(m.ui.envs) > 0 {
-		next = m.ui.envs[0]
+	if len(m.ui.envs) == 0 {
+		if m.envName != "" {
+			m.applyEnv("")
+		}
+		return
 	}
-	m.applyEnv(next)
+	if m.envName == m.ui.envs[0] {
+		return
+	}
+	m.applyEnv(m.ui.envs[0])
 }
 
 // openEnvEditor 打开环境变量弹窗：默认编辑当前环境。
 func (m *Model) openEnvEditor() { m.openEnvEditorFor(m.ui.envPick) }
 
 // openEnvEditorFor 打开某个环境的变量表（含敏感值，敏感值只写 *.secrets.yml）。
+//
+// name 为空时先看这一份环境列表：有环境只是没选中（刚切集合、或当前环境被删掉后
+// 列表里还有别的）就落到第一个，不要拿「先新建一个环境」误导用户；
+// 真的一个环境都没有，才进空态 —— 那种情况下环境管理页本身就是「去建一个」的入口，
+// 左侧一直有「新建环境」，弹窗照常打开。
 func (m *Model) openEnvEditorFor(name string) {
+	name = strings.TrimSpace(name)
 	if name == "" {
-		m.ui.envErr = "先选一个环境"
-		return
+		if len(m.ui.envs) == 0 {
+			m.openEmptyEnvEditor()
+			return
+		}
+		name = m.ui.envs[0]
 	}
 	vars, err := explorer.LoadEnvVars(m.col.Dir, name)
 	if err != nil {
@@ -1548,6 +1577,28 @@ func (m *Model) openEnvEditorFor(name string) {
 	for _, v := range vars {
 		rows = append(rows, &kvRow{enabled: v.Enabled, name: v.Name, value: v.Value, secret: v.Secret})
 	}
+	m.setEnvRows(rows)
+	m.ui.envSel = name
+	m.ui.envPick = name
+	m.ui.envNameEdit = name
+	m.ui.envErr = ""
+	m.ui.envOpen = true
+}
+
+// openEmptyEnvEditor 打开环境变量弹窗的空态：一个环境都没有时也能进「环境管理」。
+// 变量表为空、不选中任何环境，用户从左侧「新建环境」开始；空态下按「保存」由
+// saveEnv 拦下并提示「先新建一个环境」，不会落盘一个空名环境。
+func (m *Model) openEmptyEnvEditor() {
+	m.setEnvRows(nil)
+	m.ui.envSel = ""
+	m.ui.envPick = ""
+	m.ui.envNameEdit = ""
+	m.ui.envErr = ""
+	m.ui.envOpen = true
+}
+
+// setEnvRows 换上变量表的行，并把标签与拖拽重排重新挂好（每次打开环境都要重挂）。
+func (m *Model) setEnvRows(rows []*kvRow) {
 	m.ui.envRows = rows
 	// 变量表可以拖拽重排：List 的 Reorder 在拖动结束时回调，交换后重绘。
 	m.ui.envList.Label = func(index int) string {
@@ -1561,11 +1612,6 @@ func (m *Model) openEnvEditorFor(name string) {
 			m.invalidator.Invalidate()
 		}
 	}
-	m.ui.envSel = name
-	m.ui.envPick = name
-	m.ui.envNameEdit = name
-	m.ui.envErr = ""
-	m.ui.envOpen = true
 }
 
 // saveEnv 保存环境变量：名称改了先重命名，再按敏感标记分别写主文件与密钥文件。
@@ -1574,6 +1620,18 @@ func (m *Model) saveEnv() {
 	name := strings.TrimSpace(m.ui.envNameEdit)
 	if name == "" {
 		name = oldName
+	}
+	// 空态（集合里还没有环境、用户也没先「新建环境」）绝不能落盘一个空名环境：
+	// 文件名会是 environments/.yml，环境列表里也永远看不到它。
+	if name == "" {
+		m.ui.envErr = "先新建一个环境"
+		m.invalidator.Invalidate()
+		return
+	}
+	if m.col == nil || m.col.Dir == "" {
+		m.ui.envErr = "先打开一个集合"
+		m.invalidator.Invalidate()
+		return
 	}
 	if name != oldName {
 		if err := explorer.RenameEnv(m.col.Dir, oldName, name); err != nil {
@@ -1906,7 +1964,9 @@ func (m *Model) codeRequest() codegen.Request {
 		pairs := make([]string, 0, len(file.HTTP.Params))
 		for _, row := range file.HTTP.Params {
 			if row.Enabled && strings.TrimSpace(row.Name) != "" {
-				pairs = append(pairs, row.Name+"="+row.Value)
+				// 参数表存的是原文（中文、空格、%）：拼成片段前编码一次，
+				// 否则导出的 cURL / fetch 里会是一段带空格的非法地址。
+				pairs = append(pairs, escapeQueryPart(row.Name)+"="+escapeQueryPart(row.Value))
 			}
 		}
 		if len(pairs) > 0 {
@@ -1996,6 +2056,9 @@ func (m *Model) formatURL() {
 		raw = base
 	}
 	m.req.url = raw
+	// 格式化只看地址：整理出来的 query 也要照常进参数表，否则保存时它会被丢掉
+	// （落盘的地址只留 base，query 全在 params 段）。
+	m.syncParamsFromURL()
 	m.markEdited()
 	m.req.err = ""
 	m.invalidator.Invalidate()
