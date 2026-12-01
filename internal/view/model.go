@@ -581,6 +581,10 @@ type Model struct {
 	wsConn atomic.Pointer[send.WSConn]
 	// wsDraft 是「发送消息」输入框的内容。
 	wsDraft string
+	// wsSent 是界面自己发出的消息（只在主线程写）。
+	// 不塞进 streamLive：那个快照归后台 sink 独占，sink 每次用 buf 整片覆盖，
+	// 界面插进去的会被下一次推送抹掉（实测踩过）。渲染时两份按时间合并。
+	wsSent []send.StreamEvent
 	// streamStop 取消正在跑的流；nil 表示没有在跑的流。
 	streamStop context.CancelFunc
 	streamBusy bool

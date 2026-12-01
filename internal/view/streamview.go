@@ -7,6 +7,7 @@ package view
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -55,15 +56,23 @@ func (m *Model) streamStats() string {
 	return strings.Join(parts, " · ")
 }
 
-// streamEvents 读实时快照（没有实时快照时退回结束后的完整结果）。
+// streamEvents 读实时快照（没有实时快照时退回结束后的完整结果），
+// 再把界面自己发出的消息合并进来按时间排序。
 func (m *Model) streamEvents() []send.StreamEvent {
+	var base []send.StreamEvent
 	if live := m.streamLive.Load(); live != nil && len(*live) > 0 {
-		return *live
+		base = *live
+	} else if m.stream != nil {
+		base = m.stream.Events
 	}
-	if m.stream != nil {
-		return m.stream.Events
+	if len(m.wsSent) == 0 {
+		return base
 	}
-	return nil
+	merged := make([]send.StreamEvent, 0, len(base)+len(m.wsSent))
+	merged = append(merged, base...)
+	merged = append(merged, m.wsSent...)
+	sort.SliceStable(merged, func(i, j int) bool { return merged[i].At < merged[j].At })
+	return merged
 }
 
 // streamDropped 是超出上限被丢掉的事件数（只在流结束后知道）。
@@ -202,19 +211,14 @@ func (m *Model) sendWSMessage() {
 	}
 	m.wsDraft = ""
 	m.missing = ""
-	// 追加到实时快照：读出来 append 再存回（原子指针换整片切片）。
-	events := []send.StreamEvent{}
-	if live := m.streamLive.Load(); live != nil {
-		events = append(events, (*live)...)
-	}
+	// 记进界面自己的列表，渲染时与后台快照合并 —— 不碰 streamLive。
 	at := time.Duration(0)
-	if len(events) > 0 {
+	if events := m.streamEvents(); len(events) > 0 {
 		at = events[len(events)-1].At
 	}
-	events = append(events, send.StreamEvent{
+	m.wsSent = append(m.wsSent, send.StreamEvent{
 		Kind: "sent", Name: "text", Data: text, Size: len(text), At: at,
 	})
-	m.streamLive.Store(&events)
 	m.invalidator.Invalidate()
 }
 

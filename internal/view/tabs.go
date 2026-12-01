@@ -390,6 +390,10 @@ func (m *Model) applyFromTab(t *tabState) {
 
 // clearTabState 把 Model 的派生状态清空（新建标签 / 关掉最后一个标签时）。
 func (m *Model) clearTabState() {
+	// 换请求 / 换集合时断掉持握中的 WebSocket：连接属于那条请求，
+	// 留着会一直挂着，切回来还会看到两份。本地发出的消息记录也一起清。
+	m.closeWS()
+	m.wsSent = nil
 	m.entryFile = ""
 	m.tab = tabParams
 	m.scratch = false

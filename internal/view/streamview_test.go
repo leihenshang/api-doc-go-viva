@@ -11,6 +11,12 @@ import (
 )
 
 // writeSSECollection 造一个含一条 SSE 请求的集合，返回集合目录与请求相对路径。
+// writeCollectionWithSSE 是给不带 GUI 的用例用的薄封装：只要集合目录。
+func writeCollectionWithSSE(t *testing.T) string {
+	dir, _ := writeSSECollection(t)
+	return dir
+}
+
 func writeSSECollection(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -138,5 +144,58 @@ func TestStreamEmptyStateAfterFinish(t *testing.T) {
 
 	if !shows(driver, "这条流还没有数据") {
 		t.Fatalf("结束后无事件应显示空态：%v", painted(driver))
+	}
+}
+
+// 界面发出去的消息要能和后台收到的事件按时间合并显示。
+//
+// 单独维护 wsSent 而不是塞进 streamLive：那个快照归后台 sink 独占，
+// 它每次用 buf 整片覆盖，界面插进去的会被下一次推送抹掉。
+func TestStreamEventsMergeSentByTime(t *testing.T) {
+	col, err := explorer.Load(writeCollectionWithSSE(t))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(col, "", nil)
+
+	// 后台收到两条
+	received := []send.StreamEvent{
+		{Kind: "open", At: 5 * time.Millisecond},
+		{Kind: "message", Name: "text", Data: `{"hello":"连上了"}`, At: 10 * time.Millisecond, Size: 20},
+		{Kind: "message", Name: "text", Data: "echo: ping", At: 30 * time.Millisecond, Size: 10},
+	}
+	m.stream = &send.Stream{Events: received}
+	snap := append([]send.StreamEvent(nil), received...)
+	m.streamLive.Store(&snap)
+
+	// 界面在中间发了一条
+	m.wsSent = []send.StreamEvent{{Kind: "sent", Name: "text", Data: "ping", At: 20 * time.Millisecond, Size: 4}}
+
+	events := m.streamEvents()
+	if len(events) != 4 {
+		t.Fatalf("应合并成 4 条，实际 %d：%+v", len(events), events)
+	}
+	// 按 At 升序：5, 10, 20(sent), 30
+	if events[2].Kind != "sent" || events[2].Data != "ping" {
+		t.Fatalf("sent 应排在 20ms 位置，实际 %+v", events[2])
+	}
+	if events[3].Data != "echo: ping" {
+		t.Fatalf("最后一条应是 echo，实际 %+v", events[3])
+	}
+}
+
+// 换请求时本地发出的记录要清掉，不然切回来还挂着上一条的。
+func TestClearTabStateDropsSentEvents(t *testing.T) {
+	col, err := explorer.Load(writeCollectionWithSSE(t))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(col, "", nil)
+	m.wsSent = []send.StreamEvent{{Kind: "sent", Data: "ping"}}
+	m.clearTabState()
+	if len(m.wsSent) != 0 {
+		t.Fatalf("换请求后 wsSent 应清空，实际 %d 条", len(m.wsSent))
 	}
 }
