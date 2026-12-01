@@ -305,6 +305,8 @@ type requestDraft struct {
 	scriptPre  string
 	scriptPost string
 	asserts    []*assertRow
+	// wsOnOpen 是「连接后自动发送」的多行文本（一行一条），落盘进顶层 ws: 段。
+	wsOnOpen string
 
 	// 「响应字段」分段：字段表 + 生成时的响应快照，落盘为顶层 respdoc 段。
 	resp respDocDraft

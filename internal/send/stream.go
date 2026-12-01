@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/leihenshang/api-doc-go-share/collection"
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 )
 
 // 流的上限：长连接没有自然结束点，不设上限会把内存吃干。
@@ -342,7 +342,7 @@ func ConnectWS(ctx context.Context, plan Plan) (*WSConn, Outcome, error) {
 	out := &WSConn{conn: conn, start: start, url: target}
 	// ws.onOpen：连上后按序发初始消息（订阅、认证这类）。
 	// 发失败不中断：订阅没成功不代表收不到消息，错误交给上层提示。
-	for _, line := range wsOnOpen(plan.File) {
+	for _, line := range explorer.WSOnOpen(plan.File) {
 		resolved, _ := Resolve(line, plan.Vars)
 		if err := out.Send(ctx, resolved); err != nil {
 			return out, handshake, fmt.Errorf("发送初始消息: %w", err)
@@ -350,36 +350,6 @@ func ConnectWS(ctx context.Context, plan Plan) (*WSConn, Outcome, error) {
 		out.initial = append(out.initial, resolved)
 	}
 	return out, handshake, nil
-}
-
-// wsOnOpen 读请求文件里 ws.onOpen 的那几行。
-//
-// 字段放在顶层 ws: 段，靠 RequestFile.Extra 承载（未知顶层键会原样收进去），
-// 所以共享模块一行不用改，Wails 版读到也会原样保留。
-// YAML 解出来的形态可能是 []any（列表）也可能是 string（手写时只写一行），两种都认。
-func wsOnOpen(file *collection.RequestFile) []string {
-	if file == nil || file.Extra == nil {
-		return nil
-	}
-	block, ok := file.Extra["ws"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	switch value := block["onOpen"].(type) {
-	case []any:
-		out := make([]string, 0, len(value))
-		for _, item := range value {
-			if line, ok := item.(string); ok && strings.TrimSpace(line) != "" {
-				out = append(out, line)
-			}
-		}
-		return out
-	case string:
-		if strings.TrimSpace(value) != "" {
-			return []string{value}
-		}
-	}
-	return nil
 }
 
 // URL 是真正连上的地址（变量已替换、协议已换）。

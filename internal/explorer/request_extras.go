@@ -2,6 +2,7 @@ package explorer
 
 import (
 	"os"
+	"strings"
 
 	"github.com/leihenshang/api-doc-go-share/collection"
 	"gopkg.in/yaml.v3"
@@ -71,12 +72,15 @@ type RequestExtras struct {
 	ScriptPost string
 	Asserts    []AssertRow
 	Resp       *RespDoc
+	// WSOnOpen 是 ws.onOpen 的几行：WebSocket 连上后自动发的初始消息。
+	// 放在顶层 ws: 段，靠 Extra 承载（未知顶层键原样保留，共享模块不用改）。
+	WSOnOpen []string
 }
 
 // Empty 报告四段是否全空。
 func (e RequestExtras) Empty() bool {
 	return len(e.Vars) == 0 && e.ScriptPre == "" && e.ScriptPost == "" &&
-		len(e.Asserts) == 0 && e.Resp.Empty()
+		len(e.Asserts) == 0 && e.Resp.Empty() && len(e.WSOnOpen) == 0
 }
 
 // ReadExtras 从请求文件读出脚本侧配置；缺段或形状不符时按空处理（不报错、不丢文件）。
@@ -108,6 +112,9 @@ func ReadExtras(file *collection.RequestFile) RequestExtras {
 			}
 			out.Asserts = append(out.Asserts, row)
 		}
+	}
+	if block, ok := file.Extra[extraWS].(map[string]any); ok {
+		out.WSOnOpen = decodeOnOpen(block[subOnOpen])
 	}
 	if raw, ok := file.Extra[extraRespDoc]; ok && raw != nil {
 		if doc, ok := decodeExtra[RespDoc](raw); ok && !doc.Empty() {
@@ -169,6 +176,22 @@ func WriteExtras(file *collection.RequestFile, ex RequestExtras) {
 	} else {
 		file.Extra[extraRespDoc] = *ex.Resp
 	}
+	// ws.onOpen：WebSocket 连上后自动发的初始消息。为空时删键，不写空壳。
+	if len(ex.WSOnOpen) > 0 {
+		list := make([]any, 0, len(ex.WSOnOpen))
+		for _, line := range ex.WSOnOpen {
+			if strings.TrimSpace(line) != "" {
+				list = append(list, line)
+			}
+		}
+		if len(list) > 0 {
+			file.Extra[extraWS] = map[string]any{subOnOpen: list}
+		} else {
+			delete(file.Extra, extraWS)
+		}
+	} else {
+		delete(file.Extra, extraWS)
+	}
 	if len(file.Extra) == 0 {
 		file.Extra = nil
 	}
@@ -216,4 +239,39 @@ func extraString(v any) string {
 		return s
 	}
 	return ""
+}
+
+// ws 段在请求文件里的键名（顶层 ws:，与 http / grpc 同级）。
+const (
+	extraWS   = "ws"
+	subOnOpen = "onOpen"
+)
+
+// decodeOnOpen 把 ws.onOpen 解成若干行。
+//
+// YAML 里可能是列表（[]any），手写时也可能只写一行（string）；空白行跳过 ——
+// 编辑区里留空行很常见，不能当成「发一个空消息」。
+func decodeOnOpen(value any) []string {
+	switch v := value.(type) {
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if line, ok := item.(string); ok && strings.TrimSpace(line) != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	case string:
+		if strings.TrimSpace(v) != "" {
+			return []string{v}
+		}
+	}
+	return nil
+}
+
+// WSOnOpen 读一条请求的 ws.onOpen。
+//
+// 发送侧也调它：解析规则只写一份，界面与发送不会各解各的。
+func WSOnOpen(file *collection.RequestFile) []string {
+	return ReadExtras(file).WSOnOpen
 }

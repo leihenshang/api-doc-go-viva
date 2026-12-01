@@ -144,3 +144,42 @@ func TestReadExtrasTolerant(t *testing.T) {
 		t.Fatalf("形状不符应为空: %+v", ex)
 	}
 }
+
+// ws.onOpen 的往返：写进去能读回来，清空后删键（不写空壳）。
+func TestExtrasWSOnOpenRoundTrip(t *testing.T) {
+	file := &collection.RequestFile{Extra: map[string]any{}}
+	WriteExtras(file, RequestExtras{WSOnOpen: []string{`{"sub":1}`, `{"auth":2}`}})
+	got := ReadExtras(file).WSOnOpen
+	if len(got) != 2 || got[0] != `{"sub":1}` || got[1] != `{"auth":2}` {
+		t.Fatalf("往返不一致：%q", got)
+	}
+	if _, ok := file.Extra[extraWS]; !ok {
+		t.Fatal("应写进 ws 段")
+	}
+
+	// 全空：删键
+	WriteExtras(file, RequestExtras{})
+	if _, ok := file.Extra[extraWS]; ok {
+		t.Fatalf("清空后应删掉 ws 键，实际 %+v", file.Extra[extraWS])
+	}
+}
+
+// 只有空行时也不该写出 ws 段。
+func TestExtrasWSOnOpenSkipsBlankLines(t *testing.T) {
+	file := &collection.RequestFile{Extra: map[string]any{}}
+	WriteExtras(file, RequestExtras{WSOnOpen: []string{"  ", ""}})
+	if _, ok := file.Extra[extraWS]; ok {
+		t.Fatal("全是空行时不该写 ws 段")
+	}
+}
+
+// 旧的单字符串形态也要能读（手写文件里只写一行的情况）。
+func TestReadExtrasWSOnOpenSingleString(t *testing.T) {
+	file := &collection.RequestFile{Extra: map[string]any{
+		extraWS: map[string]any{subOnOpen: `{"only":true}`},
+	}}
+	got := ReadExtras(file).WSOnOpen
+	if len(got) != 1 || got[0] != `{"only":true}` {
+		t.Fatalf("单字符串形态应认成一条，实际 %q", got)
+	}
+}

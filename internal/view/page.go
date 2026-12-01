@@ -776,8 +776,8 @@ func (m *Model) detail(c ui.C, entry *explorer.Entry) {
 	ui.Column(c).Fill().Pad(px(16)).Gap(px(10)).Children(func() {
 		m.requestTitle(c, entry)
 		m.requestBar(c, entry)
-		// WebSocket 连上后的「再发一条」：放在地址栏与响应区之间，
-		// 与「发出去的消息」「收到的消息」在同一条视线上。
+		// WebSocket 的两个 WS 专属输入：连接前配「自动发什么」，连接后能「再发一条」。
+		m.wsOnOpenPane(c, entry)
 		m.wsSendRow(c, entry)
 		m.requestResponsePanes(c, entry)
 	})

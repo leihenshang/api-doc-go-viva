@@ -19,6 +19,7 @@ func (m *Model) extrasFromDraft() explorer.RequestExtras {
 	ex := explorer.RequestExtras{
 		ScriptPre:  m.req.scriptPre,
 		ScriptPost: m.req.scriptPost,
+		WSOnOpen:   splitOnOpenLines(m.req.wsOnOpen),
 	}
 	for _, row := range m.req.vars {
 		if row == nil {
@@ -67,6 +68,7 @@ func (d *requestDraft) loadExtras(ex explorer.RequestExtras) {
 		d.vars = append(d.vars, copied)
 	}
 	d.scriptPre, d.scriptPost = ex.ScriptPre, ex.ScriptPost
+	d.wsOnOpen = strings.Join(ex.WSOnOpen, "\n")
 	for _, row := range ex.Asserts {
 		copied := &assertRow{name: row.Name, expr: row.Expr}
 		d.asserts = append(d.asserts, copied)

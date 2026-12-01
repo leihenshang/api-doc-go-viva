@@ -373,37 +373,6 @@ func TestConnectWSAllowsSendingAfterConnect(t *testing.T) {
 	}
 }
 
-// ws.onOpen 放在顶层 ws: 段，靠 Extra 承载。四种形态都要认。
-func TestWSOnOpen(t *testing.T) {
-	list := &collection.RequestFile{Extra: map[string]any{
-		"ws": map[string]any{"onOpen": []any{`{"a":1}`, "  ", `{"b":2}`}},
-	}}
-	if got := wsOnOpen(list); len(got) != 2 || got[0] != `{"a":1}` || got[1] != `{"b":2}` {
-		t.Fatalf("列表形态应跳过空行留下 2 条，实际 %q", got)
-	}
-
-	single := &collection.RequestFile{Extra: map[string]any{
-		"ws": map[string]any{"onOpen": `{"only":true}`},
-	}}
-	if got := wsOnOpen(single); len(got) != 1 || got[0] != `{"only":true}` {
-		t.Fatalf("单字符串形态应认成一条，实际 %q", got)
-	}
-
-	blank := &collection.RequestFile{Extra: map[string]any{
-		"ws": map[string]any{"onOpen": "   "},
-	}}
-	if got := wsOnOpen(blank); len(got) != 0 {
-		t.Fatalf("全空白应返回空，实际 %q", got)
-	}
-
-	if got := wsOnOpen(nil); got != nil {
-		t.Fatalf("nil 应返回 nil，实际 %q", got)
-	}
-	if got := wsOnOpen(&collection.RequestFile{}); got != nil {
-		t.Fatalf("没有 Extra 应返回 nil，实际 %q", got)
-	}
-}
-
 // 连上后按序发 onOpen，变量要替换；这些帧也要作为 sent 事件回到读循环里。
 func TestConnectWSSendsOnOpen(t *testing.T) {
 	received := make(chan string, 8)
