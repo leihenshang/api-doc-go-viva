@@ -1398,7 +1398,9 @@ func (m *Model) start(entry *explorer.Entry) {
 			lastPush := time.Now()
 			sink := func(event send.StreamEvent) {
 				buf = append(buf, event)
-				if len(buf)%20 == 0 || time.Since(lastPush) >= 100*time.Millisecond {
+				// 第一条必须立刻推：低流量接口（连上只回一条 hello）如果也等 20 条或 100ms，
+				// 界面会一直停在「正在接收事件…」—— 实测就是这么发现的。
+				if len(buf) == 1 || len(buf)%20 == 0 || time.Since(lastPush) >= 100*time.Millisecond {
 					snap := append([]send.StreamEvent(nil), buf...)
 					m.streamLive.Store(&snap)
 					m.invalidator.Invalidate()
@@ -1414,6 +1416,8 @@ func (m *Model) start(entry *explorer.Entry) {
 					s = send.Stream{Outcome: handshake, Missing: handshake.Missing, Err: handshake.Err}
 				} else {
 					m.wsConn.Store(conn)
+					// 连接一就绪就重绘：界面要把「发送消息」那一行显示出来。
+					m.invalidator.Invalidate()
 					s = conn.ReadLoop(streamCtx, sink)
 					s.Outcome, s.Missing = handshake, handshake.Missing
 					_ = conn.Close()
