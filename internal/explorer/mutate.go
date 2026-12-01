@@ -799,6 +799,43 @@ func MoveEntry(collectionDir string, entry *Entry, folder string) (string, error
 	return filepath.ToSlash(rel), nil
 }
 
+// RenameEntryFile 给条目换磁盘文件名（显示名由 RenameEntry 负责），返回新的相对路径。
+// 与 MoveEntry 同一口径：不覆盖同名文件，冲突时补 -2/-3；源与目标相同则原样返回。
+func RenameEntryFile(collectionDir string, entry *Entry, name string) (string, error) {
+	if entry == nil {
+		return "", fmt.Errorf("没有要重命名的条目")
+	}
+	full, err := safeJoin(collectionDir, entry.File)
+	if err != nil {
+		return "", err
+	}
+	base := collection.SanitizeFileName(name)
+	ext := filepath.Ext(entry.File)
+	dir := filepath.Dir(full)
+	dst := filepath.Join(dir, base+ext)
+	if samePath(dst, full) {
+		return entry.File, nil
+	}
+	for i := 2; ; i++ {
+		_, statErr := os.Stat(dst)
+		if errors.Is(statErr, fs.ErrNotExist) {
+			break
+		}
+		if statErr != nil && !errors.Is(statErr, fs.ErrExist) {
+			return "", statErr
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, ext))
+	}
+	if err := os.Rename(full, dst); err != nil {
+		return "", fmt.Errorf("重命名条目: %w", err)
+	}
+	rel, err := filepath.Rel(collectionDir, dst)
+	if err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(rel), nil
+}
+
 // TrashItem 是回收站里的一个文件：File 是 .trash 下的名字，Name 是原文件名。
 type TrashItem struct {
 	File string

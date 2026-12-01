@@ -1,6 +1,13 @@
 package view
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
+)
 
 // 树里三种菜单（集合 / 条目 / 分组）共用一个 menuOpen。
 // 只要有一个「我是谁」的标记没被清掉，两个 ui.Menu 就会同时认为自己开着 —— 界面叠两层。
@@ -52,5 +59,76 @@ func TestMenuCloseKeepsMarkersUntilNextOpen(t *testing.T) {
 	m.openTreeMenu(-1, "", "docs")
 	if m.menuEntry != "" {
 		t.Fatalf("下次打开分组菜单时条目标记应被清空，实际 entry=%q", m.menuEntry)
+	}
+}
+
+// TestCreateDocInSelectedFolder 无头验证行菜单口径：带 folder 的新建落在所选分组，
+// 无参调用仍落 docs/；docs/ 不存在时错误文案显示出来且不建目录。
+func TestCreateDocInSelectedFolder(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "opencollection.yml"), "opencollection: 1.0.0\ninfo:\n  name: UI分组集合\n")
+	group := filepath.Join(dir, "申诉管理")
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		t.Fatalf("建分组目录: %v", err)
+	}
+	writeFile(t, filepath.Join(group, "folder.yml"), "info:\n  name: 申诉管理\nseq: 1\n")
+	writeFile(t, filepath.Join(group, "提交.yml"), `info:
+  name: 提交
+  type: http
+  seq: 1
+http:
+  method: POST
+  url: http://example.invalid/appeal
+  headers: []
+  body:
+    type: none
+`)
+	col, err := explorer.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	model := New(col, "", nil)
+	driver := openWindow(t, model)
+
+	// 行菜单「新建文档」传当前条目的父目录（parentDir），这里按同一口径调用。
+	var entry *explorer.Entry
+	for _, item := range model.col.Entries {
+		if item.File == "申诉管理/提交.yml" {
+			entry = item
+		}
+	}
+	if entry == nil {
+		t.Fatalf("树里没有分组条目：%+v", model.col.Entries)
+	}
+	folder := parentDir(entry.File)
+	if folder != "申诉管理" {
+		t.Fatalf("行菜单应传父目录，实际 %q", folder)
+	}
+	model.createDoc(folder)
+	if model.pendingSelect != "申诉管理/新建文档.md" {
+		t.Fatalf("新建后待选路径 = %q", model.pendingSelect)
+	}
+	pump(t, driver)
+	if model.createErr != "" {
+		t.Fatalf("分组存在时不该报错：%q", model.createErr)
+	}
+	if _, err := os.Stat(filepath.Join(group, "新建文档.md")); err != nil {
+		t.Fatalf("文档没落在选中分组：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs", "新建文档.md")); !os.IsNotExist(err) {
+		t.Fatalf("不该落在 docs/：%v", err)
+	}
+
+	// 无参调用落默认 docs/；这里 docs/ 不存在，错误应可见且不创建目录。
+	model.createDoc()
+	pump(t, driver)
+	if !strings.Contains(model.createErr, "docs") || !strings.Contains(model.createErr, "请先创建目录") {
+		t.Fatalf("默认目录缺失的错误文案不对：%q", model.createErr)
+	}
+	if !shows(driver, "请先创建目录") {
+		t.Fatalf("错误文案没显示到界面：%v", painted(driver))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs")); !os.IsNotExist(err) {
+		t.Fatalf("docs/ 不该被自动创建：%v", err)
 	}
 }

@@ -37,6 +37,9 @@ type Config struct {
 	ReadOnly bool
 	// Confirm 在写工具执行前被调用；返回错误即拒绝执行（应用可以据此弹窗让用户确认）。
 	Confirm func(ctx context.Context, tool string, in any) error
+	// AfterWrite 在写工具成功落盘后被调用（Confirm 拒绝 / 执行失败都不调用）。
+	// 界面用它驱动集合树重扫；回调运行在 MCP 的后台 goroutine，不应触碰界面状态。
+	AfterWrite func(tool string, in any)
 	// Groups 是要暴露的工具组；空 = 全部。
 	Groups []string
 	// Audit 记录每次工具调用；nil 表示不记。
@@ -56,10 +59,11 @@ func NewServer(cfg Config) (*sdk.Server, error) {
 	// Confirm 必须一起传下去：漏了它，写工具的「先问用户」就在注册这一步被丢掉了，
 	// 界面上永远不会弹确认框（写操作直接落盘）。
 	registerTools(server, cfg.Service, ToolOptions{
-		ReadOnly: cfg.ReadOnly,
-		Groups:   cfg.Groups,
-		Audit:    cfg.Audit,
-		Confirm:  cfg.Confirm,
+		ReadOnly:   cfg.ReadOnly,
+		Groups:     cfg.Groups,
+		Audit:      cfg.Audit,
+		Confirm:    cfg.Confirm,
+		AfterWrite: cfg.AfterWrite,
 	})
 	return server, nil
 }
@@ -70,6 +74,8 @@ type ToolOptions struct {
 	ReadOnly bool
 	// Confirm 在写工具执行前被调用；返回错误即拒绝执行。
 	Confirm func(ctx context.Context, tool string, in any) error
+	// AfterWrite 在写工具成功后通知宿主刷新（Confirm 拒绝 / 失败时不调用）。
+	AfterWrite func(tool string, in any)
 	// Groups 是要注册的分组；空 = 全部（只读模式下再按 ReadOnly 过滤）。
 	Groups []string
 	Audit  *Audit
@@ -158,9 +164,26 @@ func registerTools(server *sdk.Server, svc *Service, opts ToolOptions) {
 		Description: "修改一条已有请求（只改传入的字段）：名称、方法、地址、请求头。",
 	}, GroupCollection, true, svc.SaveRequest)
 	register(server, opts, &sdk.Tool{
-		Name:        "create_request",
-		Description: "新建一条请求（可指定分组与请求头），返回新请求的相对路径。",
+		Name: "create_request",
+		Description: "新建一条请求：可指定分组、请求头、请求体（body + body_type）、概述与详细说明；" +
+			"URL 支持 {{变量}}，未定义时给出提示。返回路径 / 名称 / id / 分组等结构化信息。",
 	}, GroupCollection, true, svc.CreateRequest)
+	register(server, opts, &sdk.Tool{
+		Name:        "move_request",
+		Description: "把一条请求移到目标分组（folder 留空 = 集合根），返回新的相对路径。",
+	}, GroupCollection, true, svc.MoveRequest)
+	register(server, opts, &sdk.Tool{
+		Name:        "rename_request",
+		Description: "给一条请求改名：显示名与磁盘文件名同时更新，返回新的相对路径。",
+	}, GroupCollection, true, svc.RenameRequest)
+	register(server, opts, &sdk.Tool{
+		Name:        "create_requests",
+		Description: "批量新建请求：逐条复用 create_request，汇总成功与失败；单条失败不回滚已成功的请求。",
+	}, GroupCollection, true, svc.CreateRequests)
+	register(server, opts, &sdk.Tool{
+		Name:        "import_openapi",
+		Description: "导入一份 OpenAPI 3 文档（JSON 或 YAML）为请求：可指定分组与地址前缀，返回导入数量与备注。",
+	}, GroupCollection, true, svc.ImportOpenAPI)
 	register(server, opts, &sdk.Tool{
 		Name:        "set_env_var",
 		Description: "写入或删除一个环境变量（secret=true 落 *.secrets.yml，delete=true 删除）。",
@@ -169,7 +192,7 @@ func registerTools(server *sdk.Server, svc *Service, opts ToolOptions) {
 	// 读：检索与文档清单
 	register(server, opts, &sdk.Tool{
 		Name:        "search_requests",
-		Description: "按关键词在名称 / 路径 / 方法 / 地址里检索请求与文档，返回可用的 path。",
+		Description: "按关键词在名称 / 路径 / 方法 / 地址及文档正文里检索，返回可用的 path 与命中字段。",
 	}, GroupCollection, false, svc.SearchRequests)
 	register(server, opts, &sdk.Tool{
 		Name:        "list_docs",
@@ -201,7 +224,7 @@ func registerTools(server *sdk.Server, svc *Service, opts ToolOptions) {
 	// 写：文档增删改
 	register(server, opts, &sdk.Tool{
 		Name:        "create_doc",
-		Description: "新建一篇 Markdown 文档（落 docs/），可同时写正文。",
+		Description: "新建一篇 Markdown 文档：folder 指定 docs/ 下的子目录，可同时写正文。",
 	}, GroupDocs, true, svc.CreateDoc)
 	register(server, opts, &sdk.Tool{
 		Name:        "update_doc",
@@ -256,6 +279,10 @@ func register[In any](server *sdk.Server, opts ToolOptions, tool *sdk.Tool,
 		opts.Audit.Record(tool.Name, write, in, started, err)
 		if err != nil {
 			return nil, nil, err
+		}
+		// 只有写工具真正成功才通知宿主重扫：失败 / 用户拒绝都不该让界面误以为磁盘变了。
+		if write && opts.AfterWrite != nil {
+			opts.AfterWrite(tool.Name, in)
 		}
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil, nil
 	})

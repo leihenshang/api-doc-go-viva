@@ -720,11 +720,14 @@ func (m *Model) mcpDialog(c ui.C) {
 					// 两个开关各带一条说明：ⓘ 都跟在行标题「权限选项」后（提示文案一字不改）。
 					mcpRowLabelTipped(c, "权限选项",
 						"只读：不暴露请求与写磁盘的工具",
-						"关掉后写工具直接执行，不再询问")
+						"勾选后写工具直接落盘，不再弹确认")
 					ui.Switch(c, &m.ui.mcpReadOnly, "只读模式").Changed()
 					// 两组开关之间留一点距离，否则四个控件连成一句。
 					ui.Slot(c).Width(px(18))
-					ui.Switch(c, &m.ui.mcpConsentOff, "写操作确认").Changed()
+					// mcpConsentOff=true 表示跳过确认（settings.MCPConsentDisabled 同理），
+					// 所以标签必须写成「跳过写操作确认」——写「写操作确认」会让用户以为关掉才安全。
+					ui.Switch(c, &m.ui.mcpConsentOff, "跳过写操作确认").
+						Tooltip("勾选后写工具直接落盘，不再弹确认").Changed()
 				})
 				// 只有真的起不来才占一行；正常运行时不再有状态条（需求 1）。
 				if m.mcp.err != "" {

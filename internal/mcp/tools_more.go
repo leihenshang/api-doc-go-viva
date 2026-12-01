@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,7 +67,8 @@ type DeleteGroupArgs struct {
 // CreateDocArgs 新建一篇文档。
 type CreateDocArgs struct {
 	Workspace string `json:"workspace,omitempty"`
-	Name      string `json:"name" jsonschema:"文档名（落 docs/ 目录）"`
+	Name      string `json:"name" jsonschema:"文档名（只写名字，不要带路径分隔符）"`
+	Folder    string `json:"folder,omitempty" jsonschema:"文档所在分组目录（相对集合根，如 申诉管理；留空落 docs/；目录必须已存在）"`
 	Content   string `json:"content,omitempty" jsonschema:"正文（Markdown，留空则只写标题）"`
 }
 
@@ -143,7 +145,9 @@ func (s *Service) SearchRequests(_ context.Context, in SearchArgs) (string, erro
 	var b strings.Builder
 	hits := 0
 	for _, entry := range col.Entries {
-		haystack := strings.ToLower(entry.Name + " " + entry.File + " " + entry.Method + " " + entry.URL)
+		// 文档正文也在索引里：entry.Content 已由 explorer.Load 读入。
+		haystack := strings.ToLower(entry.Name + " " + entry.File + " " + entry.Method + " " +
+			entry.URL + " " + entry.Content)
 		if !strings.Contains(haystack, needle) {
 			continue
 		}
@@ -151,7 +155,17 @@ func (s *Service) SearchRequests(_ context.Context, in SearchArgs) (string, erro
 		if hits > limit {
 			continue
 		}
-		fmt.Fprintf(&b, "- [%s] %s（%s）%s\n", entry.Kind, entry.Name, entry.File, entry.Method+" "+entry.URL)
+		hit := "命中：正文"
+		for _, field := range []struct{ name, text string }{
+			{"名称", entry.Name}, {"路径", entry.File}, {"方法", entry.Method}, {"地址", entry.URL},
+		} {
+			if strings.Contains(strings.ToLower(field.text), needle) {
+				hit = "命中：名称/路径/方法/地址"
+				break
+			}
+		}
+		fmt.Fprintf(&b, "- [%s] %s（%s）%s（%s）\n",
+			entry.Kind, entry.Name, entry.File, entry.Method+" "+entry.URL, hit)
 	}
 	if hits == 0 {
 		return "没有匹配「" + in.Query + "」的条目。", nil
@@ -179,7 +193,9 @@ func (s *Service) ListDocs(_ context.Context, in DocsArgs) (string, error) {
 		if !entry.IsDoc() {
 			continue
 		}
-		if folder != "" && !strings.HasPrefix(entry.File, folder+"/") {
+		// 新文档直接落在 <folder>/ 下；双前缀过滤保留，兼容老集合的 docs/<folder>/。
+		if folder != "" && !strings.HasPrefix(entry.File, folder+"/") &&
+			!strings.HasPrefix(entry.File, "docs/"+folder+"/") {
 			continue
 		}
 		count++
@@ -300,11 +316,11 @@ func (s *Service) CreateDoc(_ context.Context, in CreateDocArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		return "", fmt.Errorf("name 不能为空")
+	if err := checkMCPEntryName("文档名不合法", in.Name, true); err != nil {
+		return "", err
 	}
-	rel, err := explorer.CreateDoc(ws.Dir, name)
+	name := strings.TrimSpace(in.Name)
+	rel, err := explorer.CreateDocIn(ws.Dir, in.Folder, name)
 	if err != nil {
 		return "", err
 	}
@@ -313,7 +329,22 @@ func (s *Service) CreateDoc(_ context.Context, in CreateDocArgs) (string, error)
 			return "", err
 		}
 	}
-	return "已新建文档 " + rel, nil
+	// 结构化回执：AI 不必再调一次 list_requests 才能拿到 id / 分组 / 最终路径。
+	uid := ""
+	if col, loadErr := explorer.Load(ws.Dir); loadErr == nil {
+		for _, entry := range col.Entries {
+			if entry.File == rel {
+				uid = entry.UID
+				break
+			}
+		}
+	}
+	// group 取真实落盘的父目录，入参写法（首尾斜杠、空串）不再影响回执。
+	group := filepath.ToSlash(filepath.Dir(rel))
+	if group == "." || group == "" {
+		group = explorer.DefaultDocFolder
+	}
+	return fmt.Sprintf("已新建文档 %s\npath=%s name=%s id=%s group=%s\n", rel, rel, name, uid, group), nil
 }
 
 // UpdateDoc 改文档正文：整篇替换或追加，frontmatter 原样保留。
@@ -444,7 +475,8 @@ func (s *Service) CreateEnv(_ context.Context, in CreateEnvArgs) (string, error)
 		sort.Strings(names)
 		vars := make([]collection.EnvVar, 0, len(names))
 		for _, key := range names {
-			vars = append(vars, collection.EnvVar{Name: key, Value: in.Vars[key]})
+			// 初始变量默认启用，否则 LoadEnv 解析不到，create_request 的 URL 占位符会一直报未定义。
+			vars = append(vars, collection.EnvVar{Name: key, Value: in.Vars[key], Enabled: true})
 		}
 		if err := explorer.SaveEnvAll(ws.Dir, name, vars); err != nil {
 			return "", err

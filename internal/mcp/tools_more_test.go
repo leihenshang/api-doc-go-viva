@@ -74,7 +74,8 @@ func TestDocLifecycle(t *testing.T) {
 	cs := openSession(t, func() []string { return []string{dir} })
 
 	created := toolText(t, cs, "create_doc", map[string]any{"name": "接入指南", "content": "# 接入指南\n\n先申请 token。"})
-	rel := strings.TrimSpace(strings.TrimPrefix(created, "已新建文档 "))
+	// 回执第一行仍是「已新建文档 <path>」，后面才是结构化字段。
+	rel := strings.TrimSpace(strings.TrimPrefix(strings.SplitN(created, "\n", 2)[0], "已新建文档 "))
 	if !strings.HasSuffix(rel, ".md") {
 		t.Fatalf("create_doc 没给出路径：%q", created)
 	}
@@ -174,5 +175,85 @@ func TestDeleteRequestsBatch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "用户", "登录.yml")); err == nil {
 		t.Fatal("请求还在原处")
+	}
+}
+
+// TestCreateDocFolderRelativeToCollectionRoot MCP 入参 folder 按集合根解析：
+// 真实落盘、回执 group/id 正确、list_docs 能查到，且不再写 docs/<folder>/。
+func TestCreateDocFolderRelativeToCollectionRoot(t *testing.T) {
+	dir := writeCollection(t)
+	group := filepath.Join(dir, "申诉管理")
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		t.Fatalf("建分组目录: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(group, "folder.yml"), []byte("info:\n  name: 申诉管理\nseq: 1\n"), 0o644); err != nil {
+		t.Fatalf("写 folder.yml: %v", err)
+	}
+	cs := openSession(t, func() []string { return []string{dir} })
+
+	created := toolText(t, cs, "create_doc", map[string]any{
+		"folder": "申诉管理", "name": "接入说明", "content": "# 说明\n通知单号。",
+	})
+	for _, want := range []string{"申诉管理/接入说明.md", "path=申诉管理/接入说明.md", "group=申诉管理"} {
+		if !strings.Contains(created, want) {
+			t.Fatalf("回执缺少 %q：%q", want, created)
+		}
+	}
+	if id := receiptField(created, "id"); id == "" || id == "—" {
+		t.Fatalf("回执 id 不该为空：%q", created)
+	}
+	if _, err := os.Stat(filepath.Join(group, "接入说明.md")); err != nil {
+		t.Fatalf("文件没落在分组目录：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs", "申诉管理", "接入说明.md")); !os.IsNotExist(err) {
+		t.Fatalf("不该落在 docs/申诉管理/：%v", err)
+	}
+	if docs := toolText(t, cs, "list_docs", map[string]any{"folder": "申诉管理"}); !strings.Contains(docs, "申诉管理/接入说明.md") {
+		t.Fatalf("list_docs folder 过滤 = %q", docs)
+	}
+}
+
+// TestCreateDocMissingFolderErrorViaMCP 不存在的分组：错误文案可见，目录不被创建。
+func TestCreateDocMissingFolderErrorViaMCP(t *testing.T) {
+	dir := writeCollection(t)
+	cs := openSession(t, func() []string { return []string{dir} })
+
+	errText := toolErrorText(t, cs, "create_doc", map[string]any{
+		"folder": "不存在目录", "name": "说明",
+	})
+	for _, want := range []string{"不存在目录", "目标目录不存在", "请先创建目录", "请先创建该目录再创建文档"} {
+		if !strings.Contains(errText, want) {
+			t.Fatalf("错误文案缺少 %q：%q", want, errText)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "不存在目录")); !os.IsNotExist(err) {
+		t.Fatalf("目录被自动创建了：%v", err)
+	}
+}
+
+// TestListDocsKeepsLegacyDocsPrefix 老位置 docs/<folder>/x.md 仍能被 list_docs(folder=X) 命中。
+func TestListDocsKeepsLegacyDocsPrefix(t *testing.T) {
+	dir := writeCollection(t)
+	legacy := filepath.Join(dir, "docs", "申诉管理")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatalf("建老位置: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "老文档.md"), []byte("# 老文档\n"), 0o644); err != nil {
+		t.Fatalf("写老文档: %v", err)
+	}
+	cs := openSession(t, func() []string { return []string{dir} })
+
+	docs := toolText(t, cs, "list_docs", map[string]any{"folder": "申诉管理"})
+	if !strings.Contains(docs, "docs/申诉管理/老文档.md") {
+		t.Fatalf("老位置没被兼容：%q", docs)
+	}
+	// 新位置与老位置可以同时在过滤结果里出现。
+	if err := os.MkdirAll(filepath.Join(dir, "申诉管理"), 0o755); err != nil {
+		t.Fatalf("建新位置: %v", err)
+	}
+	toolText(t, cs, "create_doc", map[string]any{"folder": "申诉管理", "name": "新文档"})
+	docs = toolText(t, cs, "list_docs", map[string]any{"folder": "申诉管理"})
+	if !strings.Contains(docs, "docs/申诉管理/老文档.md") || !strings.Contains(docs, "申诉管理/新文档.md") {
+		t.Fatalf("新旧位置没同时列出：%q", docs)
 	}
 }

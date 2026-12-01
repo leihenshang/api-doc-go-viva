@@ -536,6 +536,13 @@ func (m *Model) entryRow(c ui.C, row *treeRow, i int) {
 
 // rootMenuItems 是集合根菜单项的唯一来源：行尾「⋯」点击与右键「⋯」共用。
 func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
+	// 磁盘被外部（含 MCP 写工具）改动后，手动重扫当前集合根。
+	if menu.Item("刷新集合").Icon(IconRetry).Clicked() {
+		c.After(func() {
+			m.reloadRoot(root)
+			m.invalidator.Invalidate()
+		})
+	}
 	if menu.Item("新建请求").Icon(IconPlus).Clicked() {
 		c.After(func() { m.createRequestIn(root) })
 	}
@@ -655,7 +662,10 @@ func (m *Model) entryMenuItems(c ui.C, menu *ui.MenuItems, entry *explorer.Entry
 		m.openNewRequest()
 	}
 	if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
-		c.After(m.createDoc)
+		// 行所在的分组优先：新文档与这条请求/文档放在同一个目录里。
+		// 根目录条目 parentDir 为空，createDoc 会落默认 docs/。
+		folder := parentDir(entry.File)
+		c.After(func() { m.createDoc(folder) })
 	}
 	if menu.Item("重命名").Clicked() {
 		m.openRenameEntry(entry)
@@ -1195,7 +1205,12 @@ func (m *Model) folderMenuItems(c ui.C, menu *ui.MenuItems, row *treeRow, folder
 		m.openNewRequestIn(folder.Dir)
 	}
 	if menu.Item("新建文档").Icon(IconFilePlus).Clicked() {
-		c.After(m.createDoc)
+		// 分组菜单入口：先切到该行所属集合根，再在该分组目录里新建。
+		dir := folder.Dir
+		c.After(func() {
+			m.activateFolderRoot(row.root)
+			m.createDoc(dir)
+		})
 	}
 	if menu.Item("新建分组").Icon(IconFolderOpen).Clicked() {
 		c.After(func() { m.openNewFolderIn(folder.Dir) })

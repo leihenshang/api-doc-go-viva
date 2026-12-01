@@ -109,9 +109,9 @@ func TestRegistersTheFiveTools(t *testing.T) {
 			t.Fatalf("缺少工具 %s（实际 %v）", want, got)
 		}
 	}
-	// 补齐后共 25 个：少一个说明注册漏了，多一个说明起了重名。
-	if len(got) != 26 {
-		t.Fatalf("应有 26 个工具，实际 %d 个：%v", len(got), got)
+	// 补齐移动 / 重命名 / 批量创建 / OpenAPI 导入后共 30 个。
+	if len(got) != 30 {
+		t.Fatalf("应有 30 个工具，实际 %d 个：%v", len(got), got)
 	}
 }
 
@@ -121,7 +121,8 @@ func TestListAndReadTools(t *testing.T) {
 	cs := openSession(t, func() []string { return []string{dir} })
 
 	list := toolText(t, cs, "list_workspaces", nil)
-	if !strings.Contains(list, "ws_1") || !strings.Contains(list, "验证集合") {
+	// 别名按目录哈希生成，不再依赖打开顺序；只断言前缀与集合名。
+	if !strings.Contains(list, "ws_") || !strings.Contains(list, "验证集合") {
 		t.Fatalf("list_workspaces = %q", list)
 	}
 	if strings.Contains(list, dir) {
@@ -179,7 +180,8 @@ func TestReadOnlyHidesWriteTools(t *testing.T) {
 	}
 	names := toolNames(t, server)
 	for _, hidden := range []string{
-		"save_request", "create_request", "set_env_var", "send_request", "run_collection",
+		"save_request", "create_request", "move_request", "rename_request",
+		"create_requests", "import_openapi", "set_env_var", "send_request", "run_collection",
 		"delete_request", "delete_requests", "create_group", "rename_group", "delete_group",
 		"create_doc", "update_doc", "delete_doc", "save_example", "delete_example",
 		"create_env", "rename_env", "delete_env",

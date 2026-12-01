@@ -2,6 +2,8 @@ package importers
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -56,9 +58,17 @@ func OpenCollection(dstDir, parent, srcDir string) (Summary, error) {
 		summary.Folders++
 	}
 
+	docDirReady := false
 	for _, entry := range src.Entries {
 		targetFolder := folderOf(mapped, entry.File)
 		if entry.IsDoc() {
+			// CreateDoc 不会替调用方建目录；导入是重建整棵结构，docs/ 由这里显式建。
+			if !docDirReady {
+				if err := os.MkdirAll(filepath.Join(dstDir, explorer.DefaultDocFolder), 0o755); err != nil {
+					return summary, fmt.Errorf("创建 docs 目录: %w", err)
+				}
+				docDirReady = true
+			}
 			name := entry.Name
 			if name == "" {
 				name = "导入的文档"

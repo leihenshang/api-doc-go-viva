@@ -839,6 +839,7 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 		settings: settings.Load(),
 	}
 	m.mcpHost.errs = make(chan string, 1)
+	m.mcpHost.changed = make(chan struct{}, 1)
 	// 破坏性小操作就地确认（v0.6.9 的 popconfirm）：比再开一个弹窗轻，
 	// 比直接执行安全。状态放 model，打开与确认都由这里管。
 	m.cookieConfirm = popconfirm.New()
@@ -1298,10 +1299,15 @@ func (m *Model) ensureEditor(entry *explorer.Entry) {
 // docDirty 报告文档有没有未保存的改动。
 func (m *Model) docDirty() bool { return m.editor.text != m.editor.saved }
 
-// createDoc 新建一篇 Markdown（客户端同款 docs/ 默认位与 -2 去重），随后重扫并选中它。
-// 由 c.After 调用：它会改变正在声明的列表。
-func (m *Model) createDoc() {
-	path, err := explorer.CreateDoc(m.col.Dir, newDocName)
+// createDoc 新建一篇 Markdown（客户端同款 -2 去重），随后重扫并选中它。
+// folder 可选：省略落默认 docs/；传入相对集合根的分组目录（必须已存在）。
+// 由 c.After 调用：它会改变正在声明的列表；失败文案走 createErr 显示在页面上。
+func (m *Model) createDoc(folder ...string) {
+	group := ""
+	if len(folder) > 0 {
+		group = folder[0]
+	}
+	path, err := explorer.CreateDocIn(m.col.Dir, group, newDocName)
 	if err == nil {
 		var reloaded *explorer.Collection
 		reloaded, err = explorer.Load(m.col.Dir)

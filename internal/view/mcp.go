@@ -16,10 +16,12 @@ import (
 // mcpHost 是内嵌 MCP 服务的进程内状态：
 //   - dirs：允许 AI 访问的集合根（界面线程写、MCP goroutine 读，用原子快照避免锁）
 //   - errs：服务异常退出时把原因送回界面线程（界面线程只在 Page 里收，不跨线程写 Model）
+//   - changed：写工具成功后的重扫信号（缓冲 1，多次写合并成一次刷新）
 type mcpHost struct {
-	dirs   atomic.Value // []string
-	cancel context.CancelFunc
-	errs   chan string
+	dirs    atomic.Value // []string
+	cancel  context.CancelFunc
+	errs    chan string
+	changed chan struct{}
 }
 
 // mcpRoots 返回允许访问的集合目录（可能被 MCP goroutine 并发调用，故只读原子快照）。
@@ -57,6 +59,20 @@ func (m *Model) mcpAllowed(dir string) bool {
 	return false
 }
 
+// mcpAfterWrite 返回写工具成功后的回调，供 NewServer 的 AfterWrite 注册。
+// 回调跑在 MCP goroutine：只往缓冲通道塞一个信号，绝不触碰 Model 数据；
+// 唤醒器在返回闭包前从界面线程取好（回调里不能再读 Model）。
+func (m *Model) mcpAfterWrite() func(string, any) {
+	waker := &m.invalidator
+	return func(_ string, _ any) {
+		select {
+		case m.mcpHost.changed <- struct{}{}:
+		default:
+		}
+		waker.Invalidate()
+	}
+}
+
 // startMCP 按当前偏好启动（或重启）内嵌服务；未启用时只清掉运行状态。
 func (m *Model) startMCP() {
 	m.stopMCP()
@@ -83,6 +99,7 @@ func (m *Model) startMCP() {
 		AllowOrigins: m.settings.MCPAllowOrigins,
 		Confirm:      m.confirmMCPWrite,
 		Audit:        m.mcp.audit,
+		AfterWrite:   m.mcpAfterWrite(),
 	})
 	if err != nil {
 		m.mcp = mcpRuntime{err: err.Error()}
@@ -127,6 +144,20 @@ func (m *Model) drainMCP() {
 		m.invalidator.Invalidate()
 	default:
 	}
+}
+
+// drainMCPChanged 在界面线程把「AI 写了磁盘」的信号转成集合树重扫。
+// 多个写操作合并为一次刷新（通道缓冲 1）；没信号时是空操作。
+func (m *Model) drainMCPChanged() {
+	select {
+	case <-m.mcpHost.changed:
+	default:
+		return
+	}
+	for i := range m.roots {
+		m.reloadRoot(i)
+	}
+	m.invalidator.Invalidate()
 }
 
 // mcpURL 是给用户/客户端看的连接地址。

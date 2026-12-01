@@ -10,6 +10,8 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -60,7 +62,7 @@ func (s *Service) workspaces() []Workspace {
 		if err != nil {
 			continue
 		}
-		ws := Workspace{Alias: fmt.Sprintf("ws_%d", len(out)+1), Name: collectionName(col), Dir: col.Dir}
+		ws := Workspace{Alias: workspaceAlias(col.Dir), Name: collectionName(col), Dir: col.Dir}
 		for _, entry := range col.Entries {
 			if entry.IsDoc() {
 				ws.Docs++
@@ -72,6 +74,17 @@ func (s *Service) workspaces() []Workspace {
 		out = append(out, ws)
 	}
 	return out
+}
+
+// workspaceAlias 用清理后的绝对路径算稳定别名：同一目录跨会话不变，
+// 不同目录不撞，且哈希不把真实路径泄露给 AI。
+func workspaceAlias(dir string) string {
+	clean, err := filepath.Abs(dir)
+	if err != nil {
+		clean = filepath.Clean(dir)
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(clean)))
+	return "ws_" + hex.EncodeToString(sum[:])[:8]
 }
 
 // collectionName 是集合显示名：清单里的 name，缺省用目录名。
@@ -86,7 +99,7 @@ func collectionName(col *explorer.Collection) string {
 func (s *Service) pick(alias string) (Workspace, error) {
 	list := s.workspaces()
 	if len(list) == 0 {
-		return Workspace{}, fmt.Errorf("没有可访问的集合：请在客户端打开一个集合目录")
+		return Workspace{}, fmt.Errorf("当前没有可访问的集合：请在客户端打开集合目录，并在 MCP 设置里勾选该集合；可用 list_workspaces 查看")
 	}
 	alias = strings.TrimSpace(alias)
 	if alias == "" {

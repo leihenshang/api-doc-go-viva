@@ -84,16 +84,55 @@ func splitFrontmatter(text string) (raw, yamlPart, body string) {
 	return text[:cut], text[4 : 4+end], text[cut:]
 }
 
-// CreateDoc 在集合的 docs/ 下新建一篇 Markdown，返回相对集合根的路径。
+// CreateDoc 在集合的默认 docs/ 下新建一篇 Markdown，返回相对集合根的路径。
 // 与客户端 CreateDoc 一致：重名自动加 -2、-3，绝不覆盖已有文件。
 func CreateDoc(collectionDir, name string) (string, error) {
+	return CreateDocIn(collectionDir, "", name)
+}
+
+// CreateDocIn 在集合根下的 folder 目录里新建一篇 Markdown（folder 为空等价于 CreateDoc，落 docs/）。
+//
+// folder 与 create_request 的 folder 同为「相对集合根的分组目录」，
+// 但这里的校验更严：额外拒绝空段、. / ..、隐藏目录与指向集合外的符号链接。
+// 目标目录必须事先存在，本函数绝不替调用方建目录；写文件用 O_EXCL，绝不覆盖。
+func CreateDocIn(collectionDir, folder, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if !collection.ValidEntryName(name) {
 		return "", fmt.Errorf("文档名不合法: %q", name)
 	}
-	dir := filepath.Join(collectionDir, DefaultDocFolder)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("创建 %s 目录: %w", DefaultDocFolder, err)
+	sub, err := cleanDocFolder(folder)
+	if err != nil {
+		return "", err
+	}
+	// 空 folder 落默认 docs/；非空 folder 就是集合根下的同名目录（可多级）。
+	display := sub
+	if display == "" {
+		display = DefaultDocFolder
+	}
+	rootAbs, err := filepath.Abs(collectionDir)
+	if err != nil {
+		return "", fmt.Errorf("解析集合根: %w", err)
+	}
+	dir := filepath.Join(rootAbs, filepath.FromSlash(display))
+	info, statErr := os.Stat(dir)
+	if statErr != nil {
+		return "", fmt.Errorf("目标目录不存在: %s，请先创建该目录再创建文档（请先创建目录后再重试）: %w", display, statErr)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("目标不是目录: %s，请先创建该目录再创建文档（请先创建目录后再重试）", display)
+	}
+	// 目录存在还不够：symlink 可能把写入引到集合外，解析后必须仍在集合根内。
+	rootResolved, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", fmt.Errorf("解析集合根 %s: %w", rootAbs, err)
+	}
+	dirResolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("解析目标目录 %s: %w", display, err)
+	}
+	if dirResolved != rootResolved &&
+		!strings.HasPrefix(dirResolved, rootResolved+string(os.PathSeparator)) {
+		return "", fmt.Errorf("文档分组不合法: %q（符号链接指向集合外）", folder)
 	}
 	base := collection.SanitizeFileName(name)
 	for i := 1; i <= 999; i++ {
@@ -117,13 +156,46 @@ func CreateDoc(collectionDir, name string) (string, error) {
 		if closeErr != nil {
 			return "", fmt.Errorf("关闭文档: %w", closeErr)
 		}
-		rel, relErr := filepath.Rel(collectionDir, full)
+		rel, relErr := filepath.Rel(rootAbs, full)
 		if relErr != nil {
 			return "", relErr
 		}
 		return filepath.ToSlash(rel), nil
 	}
 	return "", fmt.Errorf("同名文档过多: %s", base)
+}
+
+// cleanDocFolder 校验并清理文档分组目录：只允许相对集合根的正斜杠路径段。
+// 空串表示用默认 docs/；纯空格、绝对路径、反斜杠、空段、. / .. 与隐藏目录都拒绝。
+// 返回的路径用正斜杠，方便直接拼到集合根后面。
+func cleanDocFolder(folder string) (string, error) {
+	raw := folder
+	if raw == "" {
+		return "", nil
+	}
+	folder = strings.TrimSpace(raw)
+	if folder == "" {
+		return "", fmt.Errorf("文档分组不合法: %q（纯空格请留空以使用默认 docs/）", raw)
+	}
+	if strings.Contains(folder, `\`) {
+		return "", fmt.Errorf("文档分组不合法: %q（不能用反斜杠，请用 /）", raw)
+	}
+	if strings.HasPrefix(folder, "/") || filepath.IsAbs(folder) {
+		return "", fmt.Errorf("文档分组不合法: %q（必须是相对集合根的路径）", raw)
+	}
+	parts := strings.Split(strings.Trim(folder, "/"), "/")
+	for _, part := range parts {
+		if part == "" {
+			return "", fmt.Errorf("文档分组不合法: %q（不能有空段）", raw)
+		}
+		if part == "." || part == ".." {
+			return "", fmt.Errorf("文档分组不合法: %q（不能有 . 或 .. 段）", raw)
+		}
+		if strings.HasPrefix(part, ".") {
+			return "", fmt.Errorf("文档分组不合法: %q（段 %q 是以 . 开头的隐藏目录）", raw, part)
+		}
+	}
+	return strings.Join(parts, "/"), nil
 }
 
 // SaveDoc 写回一篇文档：frontmatter 原样保留（没有就不写），正文换成 body。

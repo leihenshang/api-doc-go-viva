@@ -16,6 +16,7 @@ func (m *Model) Page(c ui.C) {
 	m.hover.zones = m.hover.zones[:0]
 	m.hover.fields = m.hover.fields[:0]
 	m.drainMCP()
+	m.drainMCPChanged()
 	m.drainRun()
 	m.drainGRPC()
 	// 上一帧的编辑在这里落成一步撤销（按 400ms 合并连续输入）。

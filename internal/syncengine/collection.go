@@ -427,6 +427,10 @@ func (c *Collection) ListDocs() ([]*DocEntry, error) {
 
 // CreateDoc 新建文档。
 func (c *Collection) CreateDoc(name, uid, folder string) (*DocEntry, error) {
+	// 同步是在本地重建服务端条目：CreateDoc 本身不建目录，docs/ 由这里显式准备。
+	if err := os.MkdirAll(filepath.Join(c.Dir, explorer.DefaultDocFolder), 0o755); err != nil {
+		return nil, fmt.Errorf("创建 docs 目录: %w", err)
+	}
 	rel, err := explorer.CreateDoc(c.Dir, name)
 	if err != nil {
 		return nil, err

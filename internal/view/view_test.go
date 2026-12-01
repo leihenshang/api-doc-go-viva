@@ -659,6 +659,10 @@ func TestThemeTogglePersists(t *testing.T) {
 func TestCreateDocThenEditAndPreview(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "opencollection.yml"), "opencollection: 1.0.0\ninfo:\n  name: 文档集合\n")
+	// 新建文档不再自动建目录：这个用例测的是编辑/预览链路，先把默认 docs/ 备好。
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatalf("建 docs 目录: %v", err)
+	}
 	col, err := explorer.Load(dir)
 	if err != nil {
 		t.Fatalf("Load: %v", err)

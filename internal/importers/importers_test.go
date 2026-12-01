@@ -166,6 +166,10 @@ func TestOpenCollectionCopiesTree(t *testing.T) {
 	if _, err := explorer.CreateRequest(src, "订单", "下单", "POST", "https://a/order"); err != nil {
 		t.Fatalf("建请求: %v", err)
 	}
+	// CreateDoc 只写已存在的目录，源集合的 docs/ 先备好。
+	if err := os.MkdirAll(filepath.Join(src, explorer.DefaultDocFolder), 0o755); err != nil {
+		t.Fatalf("建 docs 目录: %v", err)
+	}
 	if _, err := explorer.CreateDoc(src, "接口约定"); err != nil {
 		t.Fatalf("建文档: %v", err)
 	}
