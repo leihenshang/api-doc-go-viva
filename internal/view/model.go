@@ -522,7 +522,6 @@ type workspaceUI struct {
 	updateURL  string
 	updateBusy bool
 	updateRepo string
-	splitSide  int // 0 = 上下，1 = 左右
 	// 文档页视图：默认全宽预览；docSplitPick 是设置表单里的 0/1。
 	docSplit     bool
 	docSplitPick int

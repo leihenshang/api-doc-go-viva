@@ -158,17 +158,6 @@ func (m *Model) removeTray() {
 	m.trayNote = ""
 }
 
-// trayHint 是设置面板里那一行说明：托盘可用性要说清楚，不能让人猜。
-func (m *Model) trayHint() string {
-	if m.trayEnabled {
-		return "关闭窗口后进程留在系统托盘，点图标或用菜单可再打开。"
-	}
-	if m.trayNote != "" {
-		return m.trayNote
-	}
-	return "当前桌面没有托盘区，这一项不可用。"
-}
-
 // trayIcon 取应用图标并转成状态区要的形态。
 //
 // 画法在 internal/brand 里（打包时生成 .ico 也用同一份），

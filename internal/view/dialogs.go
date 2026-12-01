@@ -278,9 +278,9 @@ func (m *Model) settingsDialog(c ui.C) {
 var settingsSections = []string{"外观", "网络与安全", "关于"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
-// 112 而非 90：标签后要挂行尾 ⓘ（「默认超时（秒）」这类长文字 + 14px 图标 + 间距），
-// 窄了会把提示图标挤出标签列；同一分区所有行共用这一列宽，控件仍然对齐。
-var formLabelWidth float32 = 112
+// 行标题后面不再挂提示图标（说明与标题重复的一律删掉），所以比带 ⓘ 时窄：
+// 最长的是「默认超时（秒）」，96 放得下且不浪费横向空间。
+var formLabelWidth float32 = 96
 
 // historyVisibleMax 是历史面板一次最多铺多少条：每行六七个元素，
 // 300 条全渲染会明显拖慢打开速度，剩下的引导用户用搜索。
@@ -313,16 +313,6 @@ func formLabel(c ui.C, text string) {
 	})
 }
 
-// formLabelTipped 是带 ⓘ 的设置表单标签：文字与提示一起右对齐到标签列右缘，
-// 提示紧贴文字之后。清单要求 tips 放到行标题后边，所以不再写到控件行尾。
-// 文字与提示同处一个定宽 Row，不同长度的标签右缘仍落在同一竖线上。
-func formLabelTipped(c ui.C, text, tip string) {
-	ui.Row(c).Width(formLabelWidth).Gap(px(6)).Justify(ui.End).Children(func() {
-		ui.Text(c, text).FontSize(fs(11)).Muted()
-		hintTip(c, tip)
-	})
-}
-
 // hintTip 画一个 ⓘ：说明收进悬停气泡，图标紧跟在所属行的标题文字之后。
 //
 // 表单内容区只有五百来像素宽，原来的整段说明是一行不换行的 Text，长句直接被
@@ -341,12 +331,12 @@ func hintTip(c ui.C, text string) {
 func (m *Model) settingsAppearance(c ui.C) {
 	ui.Text(c, "外观").FontSize(fs(12)).Bold().Muted()
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "主题", "切换后立即生效，并写入本地偏好；Markdown 预览的配色一起切换。")
+		formLabel(c, "主题")
 		ui.Choice(c, &m.ui.themePick, themeOptions, func(i int) string { return themeNames[i] })
 	})
 	// 五档选项比一行表单宽：单独加宽，否则标签列会被挤没。
 	ui.Row(c).Width(formRowWidth + px(80)).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "界面缩放", "按比例放大或缩小整个界面：文字、控件、行高、侧栏与弹窗一起变，立即生效并写入偏好。")
+		formLabel(c, "界面缩放")
 		ui.Choice(c, &m.ui.scalePick, scaleOptions, func(pct int) string { return scaleLabel(pct) })
 	})
 	// Choice 在声明时就写回了 scalePick（百分比）：这里跟随切换，立即按新比例重排。
@@ -354,28 +344,22 @@ func (m *Model) settingsAppearance(c ui.C) {
 		m.setUIScale(pct)
 	}
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "请求 / 响应分栏", "「左右」适合宽屏对照；拖动中间的分隔条可调整大小，切换后立即生效。")
-		ui.Choice(c, &m.ui.splitSide, splitOptions, func(i int) string { return splitNames[i] })
-	})
-	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "文档打开", "默认只显示预览（全宽）；选「编辑」就是左边写 Markdown、右边看效果。文档页右上角的按钮可以随时临时切换。")
+		formLabel(c, "文档打开")
 		ui.Choice(c, &m.ui.docSplitPick, docOptions, func(i int) string { return docNames[i] })
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "自动保存", "开着：最后一次编辑停这么久就写回集合（与 Ctrl+S 等价）。"+
-			"关掉：改动只存成草稿，重开还能捡回来，但集合文件不动。")
+		formLabel(c, "自动保存")
 		ui.Switch(c, &m.ui.autoSave, "自动保存").Changed()
 		ui.Text(c, "停顿").FontSize(fs(11)).Muted()
 		ui.TextField(c, &m.ui.autoSaveSec, "间隔", "2").Width(px(56))
 		ui.Text(c, "秒").FontSize(fs(11)).Muted()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "启动窗口", "开着：下次启动直接铺满整个工作区（最大化，标题栏与窗口按钮都还在，不是无边框全屏）；"+
-			"关掉：按上次的浮动尺寸打开。")
+		formLabel(c, "启动窗口")
 		ui.Switch(c, &m.ui.startMaximized, "启动时最大化")
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "关闭窗口", "开着时点关闭只把窗口收到托盘，进程继续跑；托盘不可用的桌面会自动退回「关窗即退出」。")
+		formLabel(c, "关闭窗口")
 		if ui.Switch(c, &m.ui.closeToTray, "关闭窗口时收到托盘").Changed() {
 			// 开关就是图标的开关：关掉时把托盘图标摘掉，不留一个点不开的图标。
 			if m.ui.closeToTray {
@@ -385,36 +369,33 @@ func (m *Model) settingsAppearance(c ui.C) {
 			}
 		}
 	})
-	// 托盘状态是「结果」不是「说明」：它得一直看得见，所以留在表单里，但要换行。
-	ui.Wrap(c, m.trayHint()).Width(settingsBodyWidth).FontSize(fs(11)).Muted()
 }
 
 // settingsNetwork 是网络与安全分区：默认超时与重定向策略。
 func (m *Model) settingsNetwork(c ui.C) {
 	ui.Text(c, "网络与安全").FontSize(fs(12)).Bold().Muted()
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "默认超时（秒）", "请求文件里的 settings.timeout 显式设置时优先于这里。")
+		formLabel(c, "默认超时（秒）")
 		ui.TextField(c, &m.ui.timeoutText, "默认超时", "20").Width(px(90)).Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "跟随重定向", "请求文件里的 settings.followRedirects 显式设置时优先于这里。")
+		formLabel(c, "跟随重定向")
 		ui.Switch(c, &m.ui.follow, "跟随重定向").Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "忽略证书校验", "只用于自签 / 内网证书调试；请求文件里的 settings.insecureSsl 显式设置时优先于这里。")
+		formLabel(c, "忽略证书校验")
 		ui.Switch(c, &m.ui.insecure, "忽略证书校验").Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "加密敏感值", "敏感值（环境里的 secret 变量）落盘时用 AES-256-GCM 加密，密钥在配置目录（0600），"+
-			"与集合分开：集合进 git 也只留密文。关掉后新保存的值变回明文，已有的密文仍可读。")
+		formLabel(c, "加密敏感值")
 		ui.Switch(c, &m.ui.sealSecrets, "加密保存敏感值").Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "保存 Cookie", "开着时响应的 Cookie 会存本机，下次发同一域名的请求自动带上；不写进集合。")
+		formLabel(c, "保存 Cookie")
 		ui.Switch(c, &m.ui.persistCookies, "保存 Cookie").Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "代理地址", "留空即直连；支持 http / https / socks5。")
+		formLabel(c, "代理地址")
 		ui.TextField(c, &m.ui.proxyText, "代理地址", "http://127.0.0.1:7890").Grow(1).Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
@@ -422,7 +403,7 @@ func (m *Model) settingsNetwork(c ui.C) {
 		ui.TextField(c, &m.ui.clientCertText, "客户端证书", "client.crt（PEM）").Grow(1).Changed()
 	})
 	ui.Row(c).Width(formRowWidth).Gap(px(8)).Items(ui.Center).Children(func() {
-		formLabelTipped(c, "客户端私钥", "证书与私钥都填才启用双向 TLS。")
+		formLabel(c, "客户端私钥")
 		ui.TextField(c, &m.ui.clientKeyText, "客户端私钥", "client.key（PEM）").Grow(1).Changed()
 	})
 }
@@ -938,6 +919,26 @@ func (m *Model) mcpAllowList(c ui.C) {
 	}
 }
 
+// githubButton 是「关于」页的仓库入口：只有猫头图标，没有文字。
+//
+// 不用 ui.Button 的原因：Button 的 caption 就是它的 label，而 Hit 也会写同一个
+// label —— 想给测试/无障碍留个名字，就会把名字画到按钮上。这里照工具条的分段
+// 按钮那样自绘：Hit 挂在 Row 上，只有 Icon 是内容，画面上一个字母都没有。
+func (m *Model) githubButton(c ui.C) {
+	box := ui.Row(c).Size(px(28), px(24)).Shrink(0).Center().Radius(px(6)).
+		Transition().
+		Hover(ui.Look{}.Background(m.pal.hover)).
+		Focus(ui.Look{}.Ring(2, m.theme.Ring)).
+		Hit(ui.ID(c), "打开 GitHub 仓库").
+		Tooltip(repoURL + "（用浏览器打开）")
+	if box.Clicked() {
+		c.After(func() { _ = revealDir(""); openURL(repoURL) })
+	}
+	box.Children(func() {
+		ui.Icon(c, IconGitHub).Size(px(16), px(16)).Color(m.theme.Foreground)
+	})
+}
+
 // settingsAbout 是「关于」：版本与输入法现状。
 func (m *Model) settingsAbout(c ui.C) {
 	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
@@ -951,10 +952,7 @@ func (m *Model) settingsAbout(c ui.C) {
 		ui.Text(c, "GitHub 仓库").FontSize(fs(12)).Bold().Muted()
 		ui.Text(c, "问题反馈、更新日志与源码").FontSize(fs(10)).Muted()
 		ui.Spacer(c)
-		if ui.Button(c, repoLabel).Icon(IconGlobe).Ghost().Small().
-			Tooltip(repoURL + "（用浏览器打开）").Clicked() {
-			c.After(func() { _ = revealDir(""); openURL(repoURL) })
-		}
+		m.githubButton(c)
 	})
 	ui.Wrap(c, repoURL).Width(settingsBodyWidth).FontSize(fs(10)).Muted().Mono()
 
@@ -978,7 +976,6 @@ func (m *Model) settingsAbout(c ui.C) {
 	ui.Divider(c)
 	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 		ui.Text(c, "更新").FontSize(fs(12)).Bold().Muted()
-		ui.Text(c, "从 GitHub Releases 取最新版本号").FontSize(fs(10)).Muted()
 		ui.Spacer(c)
 		label := "检查更新"
 		if m.ui.updateBusy {

@@ -44,13 +44,10 @@ func (m *Model) revealRoot(root int) {
 	// 比在界面上抛一句「gio: not found」更少干扰。
 }
 
-// repoLabel / repoURL 是「关于」页展示的仓库地址。
+// repoURL 是「关于」页展示并打开的那个仓库地址。
 //
-// 图标按钮的文案与可点击打开的地址都来自这里，改仓库时两处一起改。
-const (
-	repoLabel = "leihenshang/api-doc-go-viva"
-	repoURL   = "https://github.com/leihenshang/api-doc-go-viva"
-)
+// 页面上只给一个猫头图标 + 一行地址，不再重复仓库名（owner/repo 就在地址里）。
+const repoURL = "https://github.com/leihenshang/api-doc-go-viva"
 
 // openURL 用系统浏览器打开一个地址（与 revealDir 同思路：只 Start 不 Wait）。
 func openURL(url string) {

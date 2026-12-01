@@ -1548,7 +1548,7 @@ func openWindow(t *testing.T, model *Model) *app.Driver {
 	model.split.Pos, model.rsplit.Pos, model.hsplit.Pos = px(260), px(260), px(460)
 	model.tree.RowHeight, model.tree.Indent = px(30), px(16)
 	model.applyTheme() // 主题度量也要回到 100%
-	model.settings.SplitSideBySide, model.ui.splitSide = false, 0
+	model.settings.SplitSideBySide = false
 	driver, err := app.NewDriver(model.config(), nil)
 	if err != nil {
 		t.Fatalf("NewDriver: %v", err)

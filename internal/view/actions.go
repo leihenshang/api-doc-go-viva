@@ -47,8 +47,6 @@ var httpMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPT
 var (
 	themeOptions = []int{0, 1}
 	themeNames   = []string{"深色", "浅色"}
-	splitOptions = []int{0, 1}
-	splitNames   = []string{"上下", "左右"}
 	docOptions   = []int{0, 1}
 	docNames     = []string{"预览", "编辑"}
 	// 界面缩放：百分数，100 是设计稿大小。
@@ -1810,10 +1808,6 @@ func (m *Model) applySettingsEdits() {
 		}
 		changed = true
 	}
-	if side := m.ui.splitSide == 1; side != m.settings.SplitSideBySide {
-		m.settings.SplitSideBySide = side
-		changed = true
-	}
 	if split := m.ui.docSplitPick == 1; split != m.settings.DocSplit {
 		m.settings.DocSplit = split
 		m.ui.docSplit = split
@@ -2084,13 +2078,10 @@ func (m *Model) setDocSplit(split bool) {
 	m.invalidator.Invalidate()
 }
 
-// setSplitLayout 切换请求 / 响应分栏方向（工具条按钮与设置面板共用）。
+// setSplitLayout 切换请求 / 响应分栏方向（工具条上的分段按钮）。
+// 设置面板不再提供这一项：方向是看请求时的即时选择，工具条一处就够。
 func (m *Model) setSplitLayout(side bool) {
 	m.settings.SplitSideBySide = side
-	m.ui.splitSide = 0
-	if side {
-		m.ui.splitSide = 1
-	}
 	_ = settings.Save(m.settings)
 	m.invalidator.Invalidate()
 }
@@ -2116,10 +2107,6 @@ func (m *Model) syncSettingsUI() {
 	m.ui.autoSave = m.settings.AutoSave()
 	m.ui.autoSaveSec = strconv.Itoa(int(m.settings.AutoSaveInterval().Seconds()))
 	m.ui.updateRepo = m.settings.UpdateRepo
-	m.ui.splitSide = 0
-	if m.settings.SplitSideBySide {
-		m.ui.splitSide = 1
-	}
 	m.ui.mcpEnabled = m.settings.MCPEnabled
 	m.ui.mcpReadOnly = m.settings.MCPReadOnly
 	m.syncMCPGroups()

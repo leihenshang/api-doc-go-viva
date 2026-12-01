@@ -78,8 +78,11 @@ func assertTipsFollowTitle(t *testing.T, driver *app.Driver, cases []settingsTip
 	}
 }
 
-// TestAppearanceTipsFollowRowTitle 设置 → 外观：7 个 ⓘ 都在行标题后，不再落在控件行尾。
-func TestAppearanceTipsFollowRowTitle(t *testing.T) {
+// TestSettingsRowsCarryNoTips 设置各分区的行标题后不再挂 ⓘ：
+// 说明与标题语义重复（「启动窗口」这种一看就懂）时只留标题，免得每个字段后面
+// 都拖一个问号图标。同时核对「请求 / 响应分栏」整行已从外观分区移除——
+// 分栏方向改由请求页工具条上的分段按钮切换。
+func TestSettingsRowsCarryNoTips(t *testing.T) {
 	col, err := explorer.Load(writeCollection(t, "http://example.invalid"))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -89,39 +92,43 @@ func TestAppearanceTipsFollowRowTitle(t *testing.T) {
 	click(t, driver, "设置")
 	pump(t, driver)
 
-	assertTipsFollowTitle(t, driver, []settingsTipCase{
-		{"主题", "切换后立即生效，并写入本地偏好；Markdown 预览的配色一起切换。", 14},
-		{"界面缩放", "按比例放大或缩小整个界面：文字、控件、行高、侧栏与弹窗一起变，立即生效并写入偏好。", 14},
-		{"请求 / 响应分栏", "「左右」适合宽屏对照；拖动中间的分隔条可调整大小，切换后立即生效。", 14},
-		{"文档打开", "默认只显示预览（全宽）；选「编辑」就是左边写 Markdown、右边看效果。文档页右上角的按钮可以随时临时切换。", 14},
-		{"自动保存", "开着：最后一次编辑停这么久就写回集合（与 Ctrl+S 等价）。关掉：改动只存成草稿，重开还能捡回来，但集合文件不动。", 14},
-		{"启动窗口", "开着：下次启动直接铺满整个工作区（最大化，标题栏与窗口按钮都还在，不是无边框全屏）；关掉：按上次的浮动尺寸打开。", 14},
-		{"关闭窗口", "开着时点关闭只把窗口收到托盘，进程继续跑；托盘不可用的桌面会自动退回「关窗即退出」。", 14},
-	})
-}
-
-// TestNetworkTipsFollowRowTitle 设置 → 网络与安全：7 个 ⓘ 都在行标题后。
-func TestNetworkTipsFollowRowTitle(t *testing.T) {
-	col, err := explorer.Load(writeCollection(t, "http://example.invalid"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	// 外观分区：旧提示一条都不该再出现（字面量写死，文案回归也会被这条挡住）。
+	for _, tip := range []string{
+		"切换后立即生效，并写入本地偏好；Markdown 预览的配色一起切换。",
+		"按比例放大或缩小整个界面：文字、控件、行高、侧栏与弹窗一起变，立即生效并写入偏好。",
+		"「左右」适合宽屏对照；拖动中间的分隔条可调整大小，切换后立即生效。",
+		"开着：下次启动直接铺满整个工作区（最大化，标题栏与窗口按钮都还在，不是无边框全屏）；关掉：按上次的浮动尺寸打开。",
+		"开着时点关闭只把窗口收到托盘，进程继续跑；托盘不可用的桌面会自动退回「关窗即退出」。",
+	} {
+		if _, ok := hintIconRect(driver, tip); ok {
+			t.Errorf("外观分区仍有行标题 tips：%q", tip)
+		}
 	}
-	model := New(col, "", nil)
-	driver := openWindow(t, model)
-	click(t, driver, "设置")
-	pump(t, driver)
+	if shows(driver, "请求 / 响应分栏") {
+		t.Errorf("外观分区不该再有「请求 / 响应分栏」设置：%v", painted(driver))
+	}
+	// 托盘状态那行整段去掉了：可用时是废话，不可用时又像在报错。
+	if shows(driver, "当前桌面没有托盘区") || shows(driver, "关闭窗口后进程留在系统托盘") {
+		t.Errorf("外观分区不该再有托盘说明文字：%v", painted(driver))
+	}
+	// 行标题本身都还在，不能连设置项一起删掉。
+	for _, title := range []string{"主题", "界面缩放", "文档打开", "自动保存", "启动窗口", "关闭窗口"} {
+		if _, ok := titleRect(driver, title); !ok {
+			t.Errorf("外观分区缺少行标题 %q：%v", title, painted(driver))
+		}
+	}
+
 	click(t, driver, "设置分区 网络与安全")
 	pump(t, driver)
-
-	assertTipsFollowTitle(t, driver, []settingsTipCase{
-		{"默认超时（秒）", "请求文件里的 settings.timeout 显式设置时优先于这里。", 14},
-		{"跟随重定向", "请求文件里的 settings.followRedirects 显式设置时优先于这里。", 14},
-		{"忽略证书校验", "只用于自签 / 内网证书调试；请求文件里的 settings.insecureSsl 显式设置时优先于这里。", 14},
-		{"加密敏感值", "敏感值（环境里的 secret 变量）落盘时用 AES-256-GCM 加密，密钥在配置目录（0600），与集合分开：集合进 git 也只留密文。关掉后新保存的值变回明文，已有的密文仍可读。", 14},
-		{"保存 Cookie", "开着时响应的 Cookie 会存本机，下次发同一域名的请求自动带上；不写进集合。", 14},
-		{"代理地址", "留空即直连；支持 http / https / socks5。", 14},
-		{"客户端私钥", "证书与私钥都填才启用双向 TLS。", 14},
-	})
+	for _, tip := range []string{
+		"请求文件里的 settings.timeout 显式设置时优先于这里。",
+		"只用于自签 / 内网证书调试；请求文件里的 settings.insecureSsl 显式设置时优先于这里。",
+		"敏感值（环境里的 secret 变量）落盘时用 AES-256-GCM 加密，密钥在配置目录（0600），与集合分开：集合进 git 也只留密文。关掉后新保存的值变回明文，已有的密文仍可读。",
+	} {
+		if _, ok := hintIconRect(driver, tip); ok {
+			t.Errorf("网络与安全分区仍有行标题 tips：%q", tip)
+		}
+	}
 }
 
 // TestMCPTipsFollowRowLabel MCP 面板：4 个 ⓘ 都跟在 mcpRowLabel 文字之后。
