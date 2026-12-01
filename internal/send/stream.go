@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/leihenshang/api-doc-go-share/collection"
 )
 
 // 流的上限：长连接没有自然结束点，不设上限会把内存吃干。
@@ -45,6 +46,9 @@ type StreamEvent struct {
 	// Code / Reason 只在 close 事件上有意义（WebSocket 关闭码 / 结束原因）。
 	Code   int
 	Reason string
+	// Initial 标记这条 sent 是「连上后自动发的」（ws.onOpen），不是用户手点的。
+	// 排查订阅类接口时要分得清这两种，否则看着像自己发过。
+	Initial bool
 }
 
 // Stream 一轮流式发送的结果。Outcome 只承载握手阶段的信息（状态码、响应头、协议）。
@@ -298,6 +302,9 @@ type WSConn struct {
 	// writeMu 串行化写入：界面线程可能连着点几次发送，而 websocket 的写不是并发安全的。
 	writeMu sync.Mutex
 	closed  atomic.Bool
+	// initial 是 onOpen 已经发出去的文本。ReadLoop 开始时把它们补成 sent 事件，
+	// 界面才看得见「连上自动发了什么」——否则那些帧是隐形的。
+	initial []string
 }
 
 // ConnectWS 建好连接（不含读循环），握手信息一并返回。
@@ -332,7 +339,47 @@ func ConnectWS(ctx context.Context, plan Plan) (*WSConn, Outcome, error) {
 		handshake = handshakeOutcome(resp, 0, target, time.Since(start))
 	}
 	handshake.Missing = missing
-	return &WSConn{conn: conn, start: start, url: target}, handshake, nil
+	out := &WSConn{conn: conn, start: start, url: target}
+	// ws.onOpen：连上后按序发初始消息（订阅、认证这类）。
+	// 发失败不中断：订阅没成功不代表收不到消息，错误交给上层提示。
+	for _, line := range wsOnOpen(plan.File) {
+		resolved, _ := Resolve(line, plan.Vars)
+		if err := out.Send(ctx, resolved); err != nil {
+			return out, handshake, fmt.Errorf("发送初始消息: %w", err)
+		}
+		out.initial = append(out.initial, resolved)
+	}
+	return out, handshake, nil
+}
+
+// wsOnOpen 读请求文件里 ws.onOpen 的那几行。
+//
+// 字段放在顶层 ws: 段，靠 RequestFile.Extra 承载（未知顶层键会原样收进去），
+// 所以共享模块一行不用改，Wails 版读到也会原样保留。
+// YAML 解出来的形态可能是 []any（列表）也可能是 string（手写时只写一行），两种都认。
+func wsOnOpen(file *collection.RequestFile) []string {
+	if file == nil || file.Extra == nil {
+		return nil
+	}
+	block, ok := file.Extra["ws"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	switch value := block["onOpen"].(type) {
+	case []any:
+		out := make([]string, 0, len(value))
+		for _, item := range value {
+			if line, ok := item.(string); ok && strings.TrimSpace(line) != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	case string:
+		if strings.TrimSpace(value) != "" {
+			return []string{value}
+		}
+	}
+	return nil
 }
 
 // URL 是真正连上的地址（变量已替换、协议已换）。
@@ -364,6 +411,13 @@ func (w *WSConn) ReadLoop(ctx context.Context, sink func(StreamEvent)) Stream {
 	}
 	coll := newCollector(sink)
 	coll.add(StreamEvent{Kind: "open", At: time.Since(w.start)})
+	// onOpen 发出去的那些：排在 open 之后、收到的消息之前，标 Initial。
+	for _, line := range w.initial {
+		coll.add(StreamEvent{
+			Kind: "sent", Name: "text", Data: line, Size: len(line),
+			At: time.Since(w.start), Initial: true,
+		})
+	}
 
 	for {
 		if ctx.Err() != nil {

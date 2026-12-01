@@ -137,6 +137,11 @@ func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, index int,
 	case "sent":
 		tint = theme.Primary
 		label = "→ " + label
+		if event.Initial {
+			// 连上自动发的（ws.onOpen）要和手点发的分开：排查订阅问题时
+			// 分不清哪种就会误以为「我没发过这条」。
+			label += " (初始)"
+		}
 	case "comment":
 		tint = theme.MutedForeground
 		label = "心跳"

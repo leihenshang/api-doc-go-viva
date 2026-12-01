@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,5 +370,169 @@ func TestConnectWSAllowsSendingAfterConnect(t *testing.T) {
 		case <-deadline:
 			t.Fatal("2 秒内没收到回显")
 		}
+	}
+}
+
+// ws.onOpen 放在顶层 ws: 段，靠 Extra 承载。四种形态都要认。
+func TestWSOnOpen(t *testing.T) {
+	list := &collection.RequestFile{Extra: map[string]any{
+		"ws": map[string]any{"onOpen": []any{`{"a":1}`, "  ", `{"b":2}`}},
+	}}
+	if got := wsOnOpen(list); len(got) != 2 || got[0] != `{"a":1}` || got[1] != `{"b":2}` {
+		t.Fatalf("列表形态应跳过空行留下 2 条，实际 %q", got)
+	}
+
+	single := &collection.RequestFile{Extra: map[string]any{
+		"ws": map[string]any{"onOpen": `{"only":true}`},
+	}}
+	if got := wsOnOpen(single); len(got) != 1 || got[0] != `{"only":true}` {
+		t.Fatalf("单字符串形态应认成一条，实际 %q", got)
+	}
+
+	blank := &collection.RequestFile{Extra: map[string]any{
+		"ws": map[string]any{"onOpen": "   "},
+	}}
+	if got := wsOnOpen(blank); len(got) != 0 {
+		t.Fatalf("全空白应返回空，实际 %q", got)
+	}
+
+	if got := wsOnOpen(nil); got != nil {
+		t.Fatalf("nil 应返回 nil，实际 %q", got)
+	}
+	if got := wsOnOpen(&collection.RequestFile{}); got != nil {
+		t.Fatalf("没有 Extra 应返回 nil，实际 %q", got)
+	}
+}
+
+// 连上后按序发 onOpen，变量要替换；这些帧也要作为 sent 事件回到读循环里。
+func TestConnectWSSendsOnOpen(t *testing.T) {
+	received := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		ctx := r.Context()
+		for i := 0; i < 2; i++ { // 只收前两条（就是 onOpen）
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			received <- string(data)
+		}
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"ok":true}`))
+		time.Sleep(100 * time.Millisecond)
+		_ = conn.Close(websocket.StatusNormalClosure, "done")
+	}))
+	defer srv.Close()
+
+	plan := Plan{
+		File: &collection.RequestFile{
+			Extra: map[string]any{"ws": map[string]any{"onOpen": []any{
+				`{"type":"sub","ch":"ticker"}`,
+				`{"type":"auth","token":"{{token}}"}`,
+			}}},
+		},
+		Vars:    map[string]string{"token": "T-123"},
+		Timeout: 5 * time.Second,
+	}
+	plan.File.Info.Type = "websocket"
+	plan.File.HTTP.Method = "GET"
+	plan.File.HTTP.URL = srv.URL + "/ws"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, _, err := ConnectWS(ctx, plan)
+	if err != nil {
+		t.Fatalf("ConnectWS: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// 服务端收到的两条：按序、变量已替换
+	first := <-received
+	second := <-received
+	if first != `{"type":"sub","ch":"ticker"}` {
+		t.Fatalf("第一条不对：%q", first)
+	}
+	if second != `{"type":"auth","token":"T-123"}` {
+		t.Fatalf("变量没替换：%q", second)
+	}
+
+	// 读循环里应看到这两条 sent（标 Initial）
+	var sentCount, initialCount int
+	done := make(chan struct{})
+	go func() {
+		conn.ReadLoop(ctx, func(event StreamEvent) {
+			if event.Kind == "sent" {
+				sentCount++
+				if event.Initial {
+					initialCount++
+				}
+			}
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("读循环没结束")
+	}
+	if sentCount != 2 || initialCount != 2 {
+		t.Fatalf("应有 2 条 sent 且都标 Initial，实际 sent=%d initial=%d", sentCount, initialCount)
+	}
+}
+
+// 重连必须重发 onOpen：订阅类接口断了不重发就静默丢订阅。
+func TestConnectWSResendsOnOpenOnReconnect(t *testing.T) {
+	var conns int64
+	frames := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt64(&conns, 1)
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		frames <- string(data)
+		_ = conn.Close(websocket.StatusNormalClosure, "bye")
+	}))
+	defer srv.Close()
+
+	plan := Plan{
+		File: &collection.RequestFile{
+			Extra: map[string]any{"ws": map[string]any{"onOpen": []any{`{"sub":1}`}}},
+		},
+		Timeout: 5 * time.Second,
+	}
+	plan.File.Info.Type = "websocket"
+	plan.File.HTTP.Method = "GET"
+	plan.File.HTTP.URL = srv.URL + "/ws"
+
+	// 连两次（模拟一次重连），每次都该收到 onOpen
+	for i := 0; i < 2; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		conn, _, err := ConnectWS(ctx, plan)
+		if err != nil {
+			cancel()
+			t.Fatalf("第 %d 次 ConnectWS: %v", i+1, err)
+		}
+		select {
+		case frame := <-frames:
+			if frame != `{"sub":1}` {
+				cancel()
+				t.Fatalf("第 %d 次收到的 onOpen 不对：%q", i+1, frame)
+			}
+		case <-time.After(2 * time.Second):
+			cancel()
+			t.Fatalf("第 %d 次没收到 onOpen", i+1)
+		}
+		_ = conn.Close()
+		cancel()
 	}
 }
