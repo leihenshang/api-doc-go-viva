@@ -170,8 +170,11 @@ func TestMCPSettingsLayout(t *testing.T) {
 			t.Fatalf("MCP 面板缺 %q：%v", want, painted(driver))
 		}
 	}
-	// 「可写」的说明收进集合栏标题旁的 ⓘ（hit 的标签就是说明文字）。
-	if !hasControl(driver, "「可写」留给将来的写类工具；当前工具集是只读 + 发送请求。") {
+	// 「可写」的说明收进集合栏标题旁的 ⓘ（hit 的标签就是说明文字）：
+	// 列表与集合树同源，关掉的集合会一起消失。
+	wantTip := "只列当前打开的集合（与左侧集合树一致）：集合树上关闭的集合会同时从这里移除；" +
+		"「可写」决定写类工具能否改动该集合的文件。"
+	if !hasControl(driver, wantTip) {
 		t.Fatalf("集合栏标题旁应有「可写」说明的 tips：%v", painted(driver))
 	}
 

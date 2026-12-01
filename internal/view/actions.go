@@ -1201,6 +1201,8 @@ func (m *Model) AddRoot(col *explorer.Collection) {
 	// manual / mirror 不自动跑 —— 前者等用户点，后者由用户自己决定什么时候拉。
 	m.autoSyncIfNeeded()
 	m.persistRoots()
+	// 新打开的根立刻出现在 MCP 面板的工作区列表里（两边始终同源）。
+	m.refreshMCPAllowRows()
 	m.treeDirty = true
 	m.invalidator.Invalidate()
 }
@@ -1217,10 +1219,9 @@ func (m *Model) activateRoot(i int) {
 	m.refreshTray()
 }
 
-// closeRoot 关掉第 i 个集合（至少留一个）；关的是活动的就切到邻位。
-// closeRoot 把第 i 个集合从应用里关掉。
+// closeRoot 把第 i 个集合从应用里关掉（关的是活动的就切到邻位）。
 //
-// 只动内存里的列表与「打开过哪些」的记录，**不碰磁盘上的文件**。
+// 只动内存里的列表、偏好里的「打开过哪些」与 MCP / Mock 的开关，**不碰集合目录里的文件**。
 // 允许关到最后一个：关完回到「请选择集合」的空态（右侧会给出提示），
 // 而不是留一个关不掉的尾巴。
 func (m *Model) closeRoot(i int) {
@@ -1230,6 +1231,11 @@ func (m *Model) closeRoot(i int) {
 	closingActive := m.active == i
 	m.roots = append(m.roots[:i], m.roots[i+1:]...)
 	m.persistRoots()
+	// MCP 面板里的工作区列表跟着树走：关掉的集合要从列表和授权白名单里一起消失，
+	// 否则面板上会留下一个「已关闭却仍显示、也点不到」的条目。
+	m.refreshMCPAllowRows()
+	// Mock 面板同口径：关掉的集合不再列出来，它的桩开关与路由也一并撤掉。
+	m.syncMockToRoots()
 	if len(m.roots) == 0 {
 		// 关空了：清干净，交给 !hasCollection() 那条分支去显示空态提示。
 		m.active = -1
@@ -1268,6 +1274,7 @@ func (m *Model) adoptCollection(col *explorer.Collection) {
 		m.active = 0
 		m.installRoot(m.roots[0])
 		m.persistRoots()
+		m.refreshMCPAllowRows()
 		return
 	}
 	m.syncRoot()
@@ -1275,6 +1282,7 @@ func (m *Model) adoptCollection(col *explorer.Collection) {
 	m.active = len(m.roots) - 1
 	m.installRoot(m.roots[m.active])
 	m.persistRoots()
+	m.refreshMCPAllowRows()
 }
 
 // renameEnv 重命名当前环境（两个文件一起改），随后切到新名字。

@@ -29,13 +29,19 @@ func writeSecondCollection(t *testing.T, name, path string) string {
 }
 
 // 开关只作用于对应集合：开一台不影响另一台，关一台也不带走另一台。
+// 两台都必须先作为集合根打开——Mock 的开关只对打开的集合生效。
 func TestToggleMockCollectionOnlyAffectsTarget(t *testing.T) {
 	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	other := writeSecondCollection(t, "订单", "/orders")
+	otherDir := writeSecondCollection(t, "订单", "/orders")
+	otherCol, err := explorer.Load(otherDir)
+	if err != nil {
+		t.Fatalf("Load other: %v", err)
+	}
 	m := New(col, "", nil)
+	m.roots = append(m.roots, &rootState{col: otherCol})
 	m.settings.MockAddr = "127.0.0.1:0"
 	defer m.stopMock()
 
@@ -43,15 +49,15 @@ func TestToggleMockCollectionOnlyAffectsTarget(t *testing.T) {
 	if !m.mockOn(col.Dir) {
 		t.Fatal("开第一台后它应是启用状态")
 	}
-	if m.mockOn(other) {
+	if m.mockOn(otherDir) {
 		t.Fatal("开第一台不该把第二台也打开")
 	}
 	if !m.settings.MockEnabled {
 		t.Fatal("有集合启用时总闸应为开")
 	}
 
-	m.toggleMockCollection(other, true)
-	if !m.mockOn(col.Dir) || !m.mockOn(other) {
+	m.toggleMockCollection(otherDir, true)
+	if !m.mockOn(col.Dir) || !m.mockOn(otherDir) {
 		t.Fatalf("两台都该启用：%v", m.settings.MockDirs)
 	}
 
@@ -59,11 +65,11 @@ func TestToggleMockCollectionOnlyAffectsTarget(t *testing.T) {
 	if m.mockOn(col.Dir) {
 		t.Fatal("关掉的集合不该还在启用列表里")
 	}
-	if !m.mockOn(other) {
+	if !m.mockOn(otherDir) {
 		t.Fatalf("关第一台不该影响第二台：%v", m.settings.MockDirs)
 	}
 
-	m.toggleMockCollection(other, false)
+	m.toggleMockCollection(otherDir, false)
 	if len(m.settings.MockDirs) != 0 || m.settings.MockEnabled {
 		t.Fatalf("全关后应清空并停服务：dirs=%v enabled=%v", m.settings.MockDirs, m.settings.MockEnabled)
 	}
@@ -88,8 +94,8 @@ func TestMockDirsSkipsMissingDirectory(t *testing.T) {
 	}
 }
 
-// 弹窗列表：当前打开的在前，最近打开过的在后，同一目录只出现一次，不存在的目录不出现。
-func TestMockCollectionsListsOpenThenRecent(t *testing.T) {
+// 弹窗列表只列集合树上打开的集合：最近打开过但没打开的、目录已删的都不列。
+func TestMockCollectionsListsOnlyOpenRoots(t *testing.T) {
 	col, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -100,17 +106,155 @@ func TestMockCollectionsListsOpenThenRecent(t *testing.T) {
 	m.settings.RecentCollections = []string{recent, col.Dir, gone}
 
 	list := m.mockCollections()
-	if len(list) != 2 {
-		t.Fatalf("应列出 2 台（跳过不存在的那台）：%+v", list)
+	if len(list) != 1 {
+		t.Fatalf("只该列出当前打开的集合（最近打开过但没打开的不列）：%+v", list)
 	}
-	if list[0].Dir != col.Dir || !list[0].Open {
-		t.Fatalf("当前打开的集合应排第一并标记 Open：%+v", list[0])
+	if list[0].Dir != col.Dir || list[0].Name == "" {
+		t.Fatalf("应列出当前集合且带名称：%+v", list[0])
 	}
-	if list[1].Dir != recent || list[1].Open {
-		t.Fatalf("最近打开的排第二且不该标记 Open：%+v", list[1])
+	if m.mockOn(recent) {
+		t.Fatal("没打开的集合不该有桩开关")
 	}
-	if list[0].Name == "" || list[1].Name == "" {
-		t.Fatalf("名称应有值：%+v", list)
+	// 旧面板 / 旧调用即使点了未打开集合的开关，也不能真的给它起桩。
+	m.settings.MockDirs, m.settings.MockEnabled = nil, false
+	m.toggleMockCollection(recent, true)
+	if m.mockOn(recent) || len(m.settings.MockDirs) != 0 || m.mock.running {
+		t.Fatalf("未打开的集合不该被开桩：dirs=%v running=%v", m.settings.MockDirs, m.mock.running)
+	}
+}
+
+// TestClosingRootDropsMockRow 集合树上关掉一个集合：Mock 面板不再列它，
+// 它的桩开关从偏好里撤掉，桩服务也不再应答它；仍开着的集合不受影响。
+func TestClosingRootDropsMockRow(t *testing.T) {
+	a, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1")) // /healthz
+	if err != nil {
+		t.Fatalf("Load A: %v", err)
+	}
+	bDir := writeSecondCollection(t, "订单", "/orders")
+	b, err := explorer.Load(bDir)
+	if err != nil {
+		t.Fatalf("Load B: %v", err)
+	}
+	m := New(a, "", nil)
+	m.roots = append(m.roots, &rootState{col: b})
+	m.settings.MockAddr = "127.0.0.1:0"
+	defer m.stopMock()
+
+	hit := func(path string) int {
+		resp, reqErr := http.Get("http://" + m.mock.addr + path)
+		if reqErr != nil {
+			t.Fatalf("GET %s: %v", path, reqErr)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode
+	}
+
+	m.toggleMockCollection(a.Dir, true)
+	m.toggleMockCollection(b.Dir, true)
+	if got := hit("/orders"); got != 200 {
+		t.Fatalf("关之前 B 的 /orders 应 200，实际 %d", got)
+	}
+
+	m.closeRoot(1)
+
+	if list := m.mockCollections(); len(list) != 1 || list[0].Dir != a.Dir {
+		t.Fatalf("面板应只剩第一个集合：%+v", list)
+	}
+	if m.mockOn(b.Dir) {
+		t.Fatalf("已关闭集合的桩开关应撤掉：%v", m.settings.MockDirs)
+	}
+	if len(m.settings.MockDirs) != 1 || m.settings.MockDirs[0] != a.Dir {
+		t.Fatalf("偏好里只该剩第一个集合：%v", m.settings.MockDirs)
+	}
+	// 服务还在跑，但只应答还开着的集合。
+	if got := hit("/orders"); got != 404 {
+		t.Fatalf("关掉后 B 的 /orders 应 404，实际 %d", got)
+	}
+	if got := hit("/healthz"); got != 200 {
+		t.Fatalf("关 B 不该影响 A，/healthz 应 200，实际 %d", got)
+	}
+}
+
+// TestStartMockDropsClosedCollectionDirs 上次会话留下的桩开关：这次没打开的集合
+// 不随服务起桩，偏好里的残留条目也要清掉。
+func TestStartMockDropsClosedCollectionDirs(t *testing.T) {
+	a, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatalf("Load A: %v", err)
+	}
+	closed := writeSecondCollection(t, "订单", "/orders")
+	m := New(a, "", nil)
+	m.settings.MockDirs = []string{a.Dir, closed}
+	m.settings.MockEnabled = true
+	m.settings.MockAddr = "127.0.0.1:0"
+	m.startMock()
+	defer m.stopMock()
+
+	if len(m.settings.MockDirs) != 1 || m.settings.MockDirs[0] != a.Dir {
+		t.Fatalf("没打开的集合应从开关清单里清掉：%v", m.settings.MockDirs)
+	}
+	for _, route := range m.mock.routes {
+		if route.Dir == closed {
+			t.Fatalf("不该给已关闭的集合起桩：%+v", route)
+		}
+	}
+}
+
+// TestClosingLastRootStopsMock 关掉唯一集合：开关清空、服务停止、面板空。
+func TestClosingLastRootStopsMock(t *testing.T) {
+	a, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	m := New(a, "", nil)
+	m.settings.MockAddr = "127.0.0.1:0"
+	defer m.stopMock()
+	m.toggleMockCollection(a.Dir, true)
+	if !m.mock.running {
+		t.Fatalf("开一台后服务应运行：%+v", m.mock)
+	}
+
+	m.closeRoot(0)
+
+	if list := m.mockCollections(); len(list) != 0 {
+		t.Fatalf("关到空后不该有集合行：%+v", list)
+	}
+	if len(m.settings.MockDirs) != 0 || m.settings.MockEnabled {
+		t.Fatalf("关到空后开关与服务总闸都应清空：dirs=%v enabled=%v", m.settings.MockDirs, m.settings.MockEnabled)
+	}
+	if m.mock.running {
+		t.Fatal("关到空后桩服务应停止")
+	}
+	if loaded := settings.Load(); len(loaded.MockDirs) != 0 {
+		t.Fatalf("清理没落盘：%v", loaded.MockDirs)
+	}
+}
+
+// TestMockPanelFollowsClosedCollection 界面层核对：Mock 面板的开关行随集合树变化。
+func TestMockPanelFollowsClosedCollection(t *testing.T) {
+	a, err := explorer.Load(writeCollection(t, "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatalf("Load A: %v", err)
+	}
+	bDir := writeSecondCollection(t, "订单", "/orders")
+	b, err := explorer.Load(bDir)
+	if err != nil {
+		t.Fatalf("Load B: %v", err)
+	}
+	m := New(a, "", nil)
+	m.roots = append(m.roots, &rootState{col: b})
+	driver := openWindow(t, m)
+	m.openMock()
+	pump(t, driver)
+	if !hasControl(driver, "启用 订单") {
+		t.Fatalf("面板应列出两个集合的开关：%v", painted(driver))
+	}
+
+	m.closeRoot(1)
+	m.openMock()
+	pump(t, driver)
+	if hasControl(driver, "启用 订单") {
+		t.Fatalf("已关闭的集合不该再出现在面板里：%v", painted(driver))
 	}
 }
 
@@ -121,7 +265,12 @@ func TestMockServiceRoutesFollowEnabledDirs(t *testing.T) {
 		t.Fatalf("Load A: %v", err)
 	}
 	b := writeSecondCollection(t, "订单", "/orders")
+	bCol, err := explorer.Load(b)
+	if err != nil {
+		t.Fatalf("Load B: %v", err)
+	}
 	m := New(a, "", nil)
+	m.roots = append(m.roots, &rootState{col: bCol})
 	m.settings.MockAddr = "127.0.0.1:0"
 	defer m.stopMock()
 

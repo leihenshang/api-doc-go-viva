@@ -749,7 +749,8 @@ func (m *Model) mcpDialog(c ui.C) {
 
 				// 三、集合列表：单独一栏、左对齐，「可写」的说明收进标题旁的 tips。
 				m.mcpSectionTitleTip(c, "可访问的集合",
-					"「可写」留给将来的写类工具；当前工具集是只读 + 发送请求。")
+					"只列当前打开的集合（与左侧集合树一致）：集合树上关闭的集合会同时从这里移除；"+
+						"「可写」决定写类工具能否改动该集合的文件。")
 				m.mcpAllowList(c)
 
 				// 四、客户端接入：令牌 + 配置 JSON（都指向同一个客户端）。
@@ -910,7 +911,8 @@ func (m *Model) mcpNote(c ui.C, text string) {
 }
 
 // mcpAllowList 是 MCP 弹窗「安全与访问」里的工作区列表：勾选 = 授权 AI 读这个集合，
-// 右侧「可写」决定写类工具能否落盘（当前工具集还没有写工具，先随配置存下来）。
+// 右侧「可写」决定写类工具能否落盘。列表只来自当前打开的集合根，
+// 集合树上关掉一个集合，这里对应的行也随之消失。
 func (m *Model) mcpAllowList(c ui.C) {
 	if len(m.ui.mcpAllow) == 0 {
 		ui.Text(c, "（还没有打开的集合：先在侧栏打开一个目录）").FontSize(fs(11)).Muted()
@@ -1286,7 +1288,8 @@ func (m *Model) mockDialog(c ui.C) {
 		ui.Scroll(c).Grow(1).FillWidth().Scrollbars().Children(func() {
 			ui.Column(c).FillWidth().PadRight(px(scrollbarGutter)).Gap(px(8)).Children(func() {
 				ui.Text(c, "按启用的集合假回复：方法与路径取自请求文件，响应体按请求体字段表生成示例值"+
-					"（没字段表就回 {\"mock\":true}）。开关即时生效，只影响对应集合。").FontSize(fs(11)).Muted()
+					"（没字段表就回 {\"mock\":true}）。下面只列集合树上打开的集合，开关即时生效、只影响对应集合；"+
+					"集合树上关掉一个集合，它的开关与路由也会一起撤掉。").FontSize(fs(11)).Muted()
 				ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
 					formLabel(c, "监听地址")
 					ui.TextField(c, &m.ui.mockAddrText, "监听地址", settings.DefaultMockAddr).Width(px(220))
@@ -1309,9 +1312,9 @@ func (m *Model) mockDialog(c ui.C) {
 	})
 }
 
-// mockCollectionList 画 Mock 弹窗里的集合开关区。
+// mockCollectionList 画 Mock 弹窗里的集合开关区（只列集合树上打开的集合）。
 func (m *Model) mockCollectionList(c ui.C) {
-	ui.Text(c, "集合（每台的开关只影响它自己的路由）").FontSize(fs(11)).Muted()
+	ui.Text(c, "集合（只列当前打开的集合，开关只影响它自己的路由）").FontSize(fs(11)).Muted()
 	collections := m.mockCollections()
 	if len(collections) == 0 {
 		ui.Text(c, "还没有可用集合：打开一个集合后这里会列出来。").FontSize(fs(11)).Muted()
@@ -1324,11 +1327,7 @@ func (m *Model) mockCollectionList(c ui.C) {
 				dir, next := entry.Dir, on
 				c.After(func() { m.toggleMockCollection(dir, next) })
 			}
-			name := entry.Name
-			if entry.Open {
-				name += "（已打开）"
-			}
-			ui.Text(c, name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
+			ui.Text(c, entry.Name).FontSize(fs(11)).Grow(2).MinWidth(0).Ellipsis()
 			ui.Text(c, entry.Dir).FontSize(fs(10)).Mono().Muted().Grow(3).MinWidth(0).Ellipsis()
 			count := "0 条"
 			if entry.Routes > 0 {

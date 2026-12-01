@@ -183,14 +183,16 @@ type mcpAllowRow struct {
 	Dir      string
 	Name     string
 	Allowed  bool // 勾选 = 授权 AI 访问
-	Writable bool // 允许写（写类工具尚未移植，先随配置存下来）
+	Writable bool // 允许写：写类工具把改动落在这个集合里
 }
 
-// refreshMCPAllowRows 按「已打开的集合根 + 已存白名单」重建授权列表：
-// 当前打开的根全部列出（默认未勾选），白名单里有但没打开的也保留一行，方便取消授权。
+// refreshMCPAllowRows 按「当前打开的集合根」重建授权列表：
+// 面板里的可选项必须与集合树一一对应——树上有几个集合就列几行（默认未勾选），
+// 树上关掉的集合不再出现，它留在白名单里的那条授权也顺手清掉。
 func (m *Model) refreshMCPAllowRows() {
-	rows := make([]mcpAllowRow, 0, len(m.roots)+len(m.settings.MCPAllow))
-	seen := make(map[string]bool, len(m.roots)+len(m.settings.MCPAllow))
+	m.pruneMCPAllow()
+	rows := make([]mcpAllowRow, 0, len(m.roots))
+	seen := make(map[string]bool, len(m.roots))
 	for index, root := range m.roots {
 		if root.col == nil || root.col.Dir == "" {
 			continue
@@ -208,15 +210,37 @@ func (m *Model) refreshMCPAllowRows() {
 		}
 		rows = append(rows, row)
 	}
-	for _, entry := range m.settings.MCPAllow {
-		dir := filepath.Clean(entry.Dir)
-		if seen[dir] {
+	m.ui.mcpAllow = rows
+}
+
+// pruneMCPAllow 把白名单收紧到「当前打开的集合根」并落盘。
+//
+// 集合树上关掉的集合不该在偏好里留残影：它已经不在面板里，用户既看不见也取消不了，
+// 只会一直占着一条授权；下次再打开这个集合时还会莫名其妙地自动获权。
+// 返回是否真的删掉了条目（供测试与调试观察）。
+func (m *Model) pruneMCPAllow() bool {
+	if len(m.settings.MCPAllow) == 0 {
+		return false
+	}
+	open := make(map[string]bool, len(m.roots))
+	for _, root := range m.roots {
+		if root.col == nil || root.col.Dir == "" {
 			continue
 		}
-		seen[dir] = true
-		rows = append(rows, mcpAllowRow{Dir: dir, Name: filepath.Base(dir), Allowed: true, Writable: entry.Writable})
+		open[filepath.Clean(root.col.Dir)] = true
 	}
-	m.ui.mcpAllow = rows
+	kept := make([]settings.MCPAllowEntry, 0, len(m.settings.MCPAllow))
+	for _, entry := range m.settings.MCPAllow {
+		if open[filepath.Clean(entry.Dir)] {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) == len(m.settings.MCPAllow) {
+		return false
+	}
+	m.settings.MCPAllow = kept
+	_ = settings.Save(m.settings)
+	return true
 }
 
 // mcpConfigJSON 是给 MCP 客户端粘贴的配置片段（含监听地址与令牌）。
