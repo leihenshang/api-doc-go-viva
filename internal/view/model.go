@@ -1431,6 +1431,21 @@ func (m *Model) start(entry *explorer.Entry) {
 		}
 		record.URL = out.URL
 		record.Status, record.Duration, record.Size, record.Err = out.Status, out.Duration.Milliseconds(), out.Size, out.Err
+		// 流式的「耗时」是流的总时长而不是握手耗时：历史里那一刻要看的是
+		// 「这条流跑了多久」，握手只用了几十毫秒会让人以为请求很快。
+		if stream != nil {
+			if total := stream.TotalDuration(); total > 0 {
+				record.Duration = total.Milliseconds()
+			}
+			// 体积按事件数据累加：Outcome.Size 只有握手响应体。
+			bytes := 0
+			for _, event := range stream.Events {
+				bytes += event.Size
+			}
+			if bytes > 0 {
+				record.Size = bytes
+			}
+		}
 		// 请求快照：敏感头打码后再进历史文件。
 		for _, header := range send.MaskHeaders(out.ReqHeaders) {
 			record.Headers = append(record.Headers, history.Field{Name: header.Name, Value: header.Value})
