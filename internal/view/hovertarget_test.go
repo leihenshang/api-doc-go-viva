@@ -18,7 +18,7 @@ import (
 //   - 按下按标签语义交给输入框（a press on it is a press on the control），
 //     光标定位、打字都不受影响。
 //
-// 两条任一失守，「悬停到某个 {{变量}}」就得回到整条框的提示（见 doc/任务清单.md）。
+// 两条任一失守，「悬停到某个 {{变量}}」就得回到整条框的提示（见 doc/设计/任务清单.md）。
 func TestVariableHotzoneKeepsFieldEditing(t *testing.T) {
 	address := "{{host}}/api/users"
 	var fieldID gfx.ID

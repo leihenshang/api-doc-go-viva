@@ -1660,7 +1660,7 @@ func (m *Model) previewHeight(c ui.C, key, source, base string, width float32) f
 		return m.docs.height
 	}
 	m.docs.key, m.docs.source, m.docs.base, m.docs.width = key, source, base, width
-	// 正文里有 mermaid 块：切成段，每段各自排版（见 mermaid.go 与 doc/mermaid.md 的方案 E）。
+	// 正文里有 mermaid 块：切成段，每段各自排版（见 mermaid.go 与 doc/设计/mermaid.md 的方案 E）。
 	if segs := splitMermaidSegments(source); len(segs) > 0 {
 		m.layoutMermaidSegments(c, segs, base, width)
 		return m.docs.height

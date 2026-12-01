@@ -15,7 +15,7 @@
 | `internal/explorer/` | 集合读写 | 
 | `internal/send/` | 请求发送 |
 | `ui_reference/` | 界面基线 |
-| `doc/` | 设计文档与坑点记录（索引见 `README.md`） |
+| `doc/` | 文档库，按 `规范/ 设计/ 测试记录/ 踩坑/ 升级记录/ 问题记录/` 分类；分类索引与「新文档该放哪一类」见 [`doc/README.md`](doc/README.md) |
 
 无集合启动是**正常路径**：`view.New(nil, …)` 造占位集合走 `welcomePage`。别当错误退出，否则
 Windows 双击 exe 只会闪退。
@@ -52,7 +52,7 @@ for d in .claude .agents; do install -m 444 "$SRC/SKILL.md" "$SRC/recipes.md" "$
 
 ## UI 规范（改界面前必读）
 
-细则、正反例与参考实现坐标见 [`doc/UI规范.md`](doc/UI规范.md)。三条底线是**缺陷判定，不是偏好**：
+细则、正反例与参考实现坐标见 [`doc/规范/UI规范.md`](doc/规范/UI规范.md)。三条底线是**缺陷判定，不是偏好**：
 
 1. **纵向溢出** — 内容可能长就必须能滚：`ui.Scroll(c).Grow(1).FillWidth().Scrollbars()`
    + 内层 `ui.Column(...).PadRight(px(scrollbarGutter))`（覆盖式滚动条要留白，见下）。
@@ -71,7 +71,7 @@ for d in .claude .agents; do install -m 444 "$SRC/SKILL.md" "$SRC/recipes.md" "$
 
 | 规则 | 后果与做法 |
 |---|---|
-| **树键必须带集合根**：`dirKey(rootDir, dir)` / `entryKey(rootDir, file)` / `"root:"+col.Dir` | 手写 `"dir:"+dir` 在两个根有同名相对路径时会 `panic: two siblings have the key`。回归用例 `TestTwoRootsWithSamePathsShareNoTreeKeys`，详见 [`doc/环境与崩溃.md`](doc/环境与崩溃.md) |
+| **树键必须带集合根**：`dirKey(rootDir, dir)` / `entryKey(rootDir, file)` / `"root:"+col.Dir` | 手写 `"dir:"+dir` 在两个根有同名相对路径时会 `panic: two siblings have the key`。回归用例 `TestTwoRootsWithSamePathsShareNoTreeKeys`，详见 [`doc/踩坑/环境与崩溃.md`](doc/踩坑/环境与崩溃.md) |
 | **滚动区内容容器必须 `PadRight(px(scrollbarGutter))`** | 否则覆盖式滚动条压住右端文字与按钮。留白是固定值，显隐时不跳。回归用例 `TestMCPContentKeepsClearOfScrollbar` |
 | **菜单状态必须单一入口写**：`m.openTreeMenu(...)` | 集合/条目/分组三种 `ui.Menu` 共用一个 `menuOpen`，各自只清自己那一对必然叠加。n 个菜单共享一个标志时，用统一入口同时写全部归属标记 |
 | **GUI 验证必须用软件 Vulkan** | `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json bin/dev start`。硬件 Vulkan 会与 IDE 的 Electron GPU 抢卡，把 IDE 带崩（SIGTRAP） |

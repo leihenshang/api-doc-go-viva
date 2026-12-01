@@ -18,7 +18,7 @@ import (
 // 只认 flowchart / graph 与 pie，用 canvas 的公开绘制指令 + 自己算的布局画出来。
 // 其他语法不渲染，调用方退回原来的代码块显示。
 //
-// 为什么这么做见 doc/mermaid.md：viva 的 MarkdownView 没有节点级回调，
+// 为什么这么做见 doc/设计/mermaid.md：viva 的 MarkdownView 没有节点级回调，
 // 唯一能让图拿到自己高度的路，是把预览切成「文本段 + mermaid 段」。
 
 const (

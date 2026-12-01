@@ -14,7 +14,7 @@ import (
 // 布局外包给 dagre（mermaid 自己用的布局库，96KB、纯 JS、无 DOM）：
 // 用项目已有的 goja 跑它，拿回节点中心坐标与每条边的折点。
 //
-// 为什么这么做见 doc/mermaid.md 第八节：mmdc 那套要跑整个 Chromium，
+// 为什么这么做见 doc/设计/mermaid.md 第八节：mmdc 那套要跑整个 Chromium，
 // 而渲染里最难的「布局」其实只是纯计算，一个小 JS 包就够。
 //
 //go:embed assets/dagre.min.js

@@ -1,6 +1,6 @@
 # 存量 UI 规范违规（基线棘轮）：修掉一条删一行，新代码不得新增。
 # 格式：文件名 规则 函数名 —— 按函数名配对，改代码导致行号漂移不会失效。
-# 规则说明见 doc/UI规范.md；重新生成：UILINT_UPDATE=1 go test ./internal/view -run TestUIRules
+# 规则说明见 doc/规范/UI规范.md；重新生成：UILINT_UPDATE=1 go test ./internal/view -run TestUIRules
 defaultsui.go modal-height defaultsDialog
 dialogs.go modal-height codeDialog
 dialogs.go modal-scroll cookieDialog

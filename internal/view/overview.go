@@ -21,7 +21,7 @@ func (m *Model) overviewPage(c ui.C) {
 			// 长集合名要截断：不截会顶出内容区。截断后挂悬停提示看全名 ——
 			// Tooltip 要求元素有 identity（ui.Text 本身没有），所以先给它一个 Hit。
 			// 超长集合名目前会超出内容区（Ellipsis / MaxLines / FillWidth 都不生效，
-			// 见 doc/集合详情测试.md 的观察项），先维持原样，不加 Hit / Tooltip 免得抢点击。
+			// 见 doc/测试记录/集合详情测试.md 的观察项），先维持原样，不加 Hit / Tooltip 免得抢点击。
 			ui.Text(c, m.col.Name).FontSize(fs(24)).Bold()
 			ui.Row(c).FillWidth().Gap(px(12)).Children(func() {
 				m.statCard(c, "目录", m.col.Dir)

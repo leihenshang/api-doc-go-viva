@@ -1,6 +1,6 @@
 // Package proto 把集合里的 .proto 定义编译成描述符，供 gRPC 动态调用使用。
 //
-// 约束（见 doc/客户端gRPC测试功能设计.md 的 D1/D3）：
+// 约束（D1 纯 Go 编译、D3 不做文件变更监听）：
 //   - 纯 Go 编译（github.com/bufbuild/protocompile），使用者不需要安装 protoc；
 //   - 不做文件变更监听：缓存只在显式 Invalidate（用户「导入 / 更新定义」）时失效，
 //     既不读 mtime 也不做内容 hash 比对。

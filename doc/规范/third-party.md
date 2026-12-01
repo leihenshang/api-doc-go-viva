@@ -53,11 +53,11 @@
 
 说明：
 
-- 这是 mermaid 预览的布局引擎，用 `go:embed` 打进二进制，由 goja 在进程内执行（见 `doc/mermaid.md`）。
+- 这是 mermaid 预览的布局引擎，用 `go:embed` 打进二进制，由 goja 在进程内执行（见 `doc/设计/mermaid.md`）。
 - **min 版没有内联的许可头**（文件以 UMD 包装开头），所以来源、版本与校验值以本表为准；
   升级 dagre 时同步更新这一行（版本、体积、sha256）。
 - 校验命令：`sha256sum internal/view/assets/dagre.min.js`。
-- 除这个文件外，仓库里没有别的第三方二进制资源；`doc/*.png` 都是本项目自己的截图。
+- 除这个文件外，仓库里没有别的第三方二进制资源；`doc/图片/*.png` 都是本项目自己的截图。
 
 ## 四、经 viva 间接引入的资产
 

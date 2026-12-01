@@ -1,6 +1,6 @@
 package view
 
-// UILint 把 doc/UI规范.md 里「能机械判定」的三条底线变成门禁：
+// UILint 把 doc/规范/UI规范.md 里「能机械判定」的三条底线变成门禁：
 //
 //  1. Modal 里有条数不可控的循环，却没有滚动区 → 内容会撑破弹窗
 //  2. 滚动区外面套了手写 Height(px(N)) → 高度算错就把按钮压住（mockDialog 踩过）
@@ -164,7 +164,7 @@ func lintModal(fset *token.FileSet, file *ast.File, call *ast.CallExpr) []uiViol
 			Pos:  loopPos,
 			Rule: "modal-scroll",
 			Msg: "Modal 内容里有循环列表，但没有 ui.Scroll(...).Scrollbars()：条数一多会撑破弹窗。" +
-				"照 doc/UI规范.md 1.2 套滚动区；确实只有固定几行就加 // uilint:allow 并写原因",
+				"照 doc/规范/UI规范.md 1.2 套滚动区；确实只有固定几行就加 // uilint:allow 并写原因",
 		})
 	}
 	if hasScroll && hasFixedHeight {
@@ -172,7 +172,7 @@ func lintModal(fset *token.FileSet, file *ast.File, call *ast.CallExpr) []uiViol
 			Pos:  pos,
 			Rule: "modal-height",
 			Msg: "Modal 里用了手写 Height(px(N))：高度算不准时滚动区会算到 footer 底下，" +
-				"内容压住底部按钮（doc/UI规范.md 1.3）。改用 Grow(1) / Fill()",
+				"内容压住底部按钮（doc/规范/UI规范.md 1.3）。改用 Grow(1) / Fill()",
 		})
 	}
 	return out
@@ -203,7 +203,7 @@ func lintText(fset *token.FileSet, outer, base *ast.CallExpr, chain []string) []
 		Pos:  fset.Position(outer.Pos()),
 		Rule: "text-ellipsis",
 		Msg: "Text 显示的是 " + sel.Sel.Name + "（用户数据），链上既没有 Ellipsis 也没有 Tooltip/LabelFor：" +
-			"长值会撑破同行（doc/UI规范.md 2.2）",
+			"长值会撑破同行（doc/规范/UI规范.md 2.2）",
 	}}
 }
 
@@ -258,7 +258,7 @@ func loadUILintBaseline(t *testing.T) map[string]bool {
 	return out
 }
 
-// TestUIRules 是 UI 规范的门禁。规则说明见 doc/UI规范.md。
+// TestUIRules 是 UI 规范的门禁。规则说明见 doc/规范/UI规范.md。
 //
 // 存量的违规登记在 uilint_baseline.txt 里（只提示、不失败）；**基线之外的新增违规直接失败** ——
 // 这样规则一落地就有约束力，又不必先花一周把老界面全改一遍。
@@ -271,7 +271,7 @@ func TestUIRules(t *testing.T) {
 		var b strings.Builder
 		b.WriteString("# 存量 UI 规范违规（基线棘轮）：修掉一条删一行，新代码不得新增。\n")
 		b.WriteString("# 格式：文件名 规则 函数名 —— 按函数名配对，改代码导致行号漂移不会失效。\n")
-		b.WriteString("# 规则说明见 doc/UI规范.md；重新生成：UILINT_UPDATE=1 go test ./internal/view -run TestUIRules\n")
+		b.WriteString("# 规则说明见 doc/规范/UI规范.md；重新生成：UILINT_UPDATE=1 go test ./internal/view -run TestUIRules\n")
 		for _, v := range violations {
 			b.WriteString(v.Key() + "\n")
 		}
@@ -304,7 +304,7 @@ func TestUIRules(t *testing.T) {
 	for _, v := range fresh {
 		lines = append(lines, v.Pos.String()+" ["+v.Rule+"] "+v.Msg)
 	}
-	t.Fatalf("UI 规范检查未通过：新增 %d 处违规（基线内 %d 处已放行）\n%s\n\n规范见 doc/UI规范.md；"+
+	t.Fatalf("UI 规范检查未通过：新增 %d 处违规（基线内 %d 处已放行）\n%s\n\n规范见 doc/规范/UI规范.md；"+
 		"确属固定几行的弹窗，在函数上一行加 // uilint:allow 并写原因",
 		len(fresh), len(known), strings.Join(lines, "\n"))
 }

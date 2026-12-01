@@ -1,6 +1,6 @@
 # UI 规范（可判定细则）
 
-> **agent 入口**：[`AGENTS.md`](../AGENTS.md) 的「UI 规范」一节有摘要与指针；本文是可判定细则。
+> **agent 入口**：[`AGENTS.md`](../../AGENTS.md) 的「UI 规范」一节有摘要与指针；本文是可判定细则。
 > **强制手段**：`bash scripts/check.sh` 会跑 `internal/view/uilint_test.go`，违反规则直接失败 ——
 > 光读文档不算遵循，跑过门禁才算。
 

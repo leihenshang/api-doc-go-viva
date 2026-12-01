@@ -135,9 +135,14 @@ if [[ -f README.md ]]; then
 	install -m 0644 README.md "$STAGE/usr/share/doc/$PKG_NAME/README.md"
 fi
 # README 只是入口，细节都在 doc/：一并装进去，离线也能查。
+# doc/ 已按 规范 / 设计 / 测试记录 / 踩坑 / 升级记录 分类，必须逐文件按原目录结构 install，
+# 否则只装到顶层那几篇；口径仍是「只带 .md、不带 doc/图片（约 4.6MB）」。
 if [[ -d doc ]]; then
-	mkdir -p "$STAGE/usr/share/doc/$PKG_NAME/doc"
-	install -m 0644 doc/*.md "$STAGE/usr/share/doc/$PKG_NAME/doc/"
+	find doc -type f -name '*.md' -print0 | while IFS= read -r -d '' md; do
+		dest="$STAGE/usr/share/doc/$PKG_NAME/$md"
+		mkdir -p "$(dirname "$dest")"
+		install -m 0644 "$md" "$dest"
+	done
 fi
 
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)"

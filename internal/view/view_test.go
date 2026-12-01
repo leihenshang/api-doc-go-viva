@@ -2975,7 +2975,7 @@ http:
 
 	// 清空后：面板空了，请求也不再带 cookie（服务端回 401）。
 	// 「清空」是就地确认（popconfirm）：先出现问句；确认那一下在真窗口验过，
-	// 无头里点不到弹窗内的弹层按钮（见 doc/viva-0.6.9.md），这里直接走清空。
+	// 无头里点不到弹窗内的弹层按钮（见 doc/升级记录/viva-0.6.9.md），这里直接走清空。
 	click(t, driver, "清空")
 	pump(t, driver)
 	if !shows(driver, "清空 Cookie Jar？") {

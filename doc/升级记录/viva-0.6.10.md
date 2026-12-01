@@ -9,7 +9,7 @@ bash scripts/check.sh                    # 全绿
 ```
 
 和 0.6.9 那次不同（那次有 `components.Card` → `ui/card`、`MarkdownStyle` 字段变化等，
-见 `doc/viva-0.6.9.md`），0.6.10 是纯增量：**没有改签名、没有删 API**。
+见 `doc/升级记录/viva-0.6.9.md`），0.6.10 是纯增量：**没有改签名、没有删 API**。
 
 ## skills 同步
 
