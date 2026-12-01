@@ -98,6 +98,14 @@ func (m *Model) requestBar(c ui.C, entry *explorer.Entry) {
 		}
 		// 忙碌态用 viva 的 Loading：它期间不派发按下（第二次点不会重复发）、也不翻转绑定值，
 		// 外观保持不变，只在图标位换成指示器——比换成「发送中…」的禁用按钮稳（宽度不跳）。
+		// 流式请求跑起来后按钮变「停止」：否则用户只能等服务端关连接。
+		if m.streamBusy && m.streamStop != nil {
+			stop := ui.Button(c, "停止").Icon(IconX).Tooltip("停止接收")
+			if stop.Clicked() {
+				c.After(m.stopStream)
+			}
+			return
+		}
 		send := ui.Button(c, "发送").Icon(IconSend).Tooltip("发送（Ctrl/Cmd+Enter）").Loading(m.sending)
 		if send.Clicked() {
 			m.start(entry)
@@ -613,6 +621,13 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 			switch {
 			case entry.Kind != explorer.KindHTTP:
 				ui.Text(c, "gRPC 只读").FontSize(fs(11)).Muted().Shrink(0)
+			case isStreamEntry(entry) && (m.streamBusy || len(m.streamEvents()) > 0):
+				// 流式：首字节是这一栏最要紧的数字，条数与总时长跟着。
+				if stats := m.streamStats(); stats != "" {
+					ui.Text(c, stats).FontSize(fs(11)).Muted().Mono().Shrink(0)
+				} else {
+					ui.Spinner(c)
+				}
 			case m.sending:
 				ui.Spinner(c)
 			case m.hasResp || m.failText != "":
@@ -682,6 +697,13 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 			switch {
 			case entry.Kind != explorer.KindHTTP:
 				ui.Text(c, "验证版只读展示 gRPC 元数据，不发起调用。").FontSize(fs(11)).Muted()
+			case isStreamEntry(entry) && (m.streamBusy || len(m.streamEvents()) > 0 || (m.stream != nil && m.stream.Err != "")):
+				m.streamBody(c)
+				// 挂在流末尾：连不上 / 中途断开时用户要能看到原因。
+				if m.stream != nil && m.stream.Err != "" {
+					ui.Text(c, "流异常："+m.stream.Err).FontSize(fs(11)).
+						Color(theme.Danger).FillWidth().Ellipsis()
+				}
 			case m.sending:
 				ui.Text(c, "请求中…").Muted()
 			case !m.hasResp:

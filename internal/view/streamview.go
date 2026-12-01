@@ -1,0 +1,165 @@
+package view
+
+// 流式请求（SSE / WebSocket）的事件流视图。
+//
+// 单独一个文件：这是响应区里的一条并列分支，塞进 panes.go 会让那个已经很长
+// 的函数更难读。渲染只读 m.streamLive（原子快照）与 m.stream（结束后结果）。
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
+	"github.com/leihenshang/api-doc-go-viva/internal/send"
+	"github.com/vivaui/viva/base"
+	"github.com/vivaui/viva/ui"
+)
+
+// isStreamEntry 判断这条请求是不是流式的（决定响应区走哪套视图）。
+func isStreamEntry(entry *explorer.Entry) bool {
+	return entry != nil && (entry.Kind == explorer.KindSSE || entry.Kind == explorer.KindWS)
+}
+
+// streamStats 是状态行上的三个数字：首字节 / 条数 / 时长。
+//
+// 首字节延迟是流式调试最有价值的指标（服务端什么时候开始吐第一条），
+// 所以它排在最前；消息条数与总时长跟着。
+func (m *Model) streamStats() string {
+	events := m.streamEvents()
+	if len(events) == 0 {
+		return ""
+	}
+	first := ""
+	count := 0
+	for _, event := range events {
+		if event.Kind == "message" || event.Kind == "sent" {
+			count++
+			if first == "" {
+				first = formatMillis(event.At)
+			}
+		}
+	}
+	parts := make([]string, 0, 4)
+	if first != "" {
+		parts = append(parts, "首字节 "+first)
+	}
+	parts = append(parts, strconv.Itoa(count)+" 条")
+	if last := formatMillis(events[len(events)-1].At); last != "" {
+		parts = append(parts, "共 "+last)
+	}
+	if stopped := m.streamDropped(); stopped > 0 {
+		parts = append(parts, "丢弃 "+strconv.Itoa(stopped))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// streamEvents 读实时快照（没有实时快照时退回结束后的完整结果）。
+func (m *Model) streamEvents() []send.StreamEvent {
+	if live := m.streamLive.Load(); live != nil && len(*live) > 0 {
+		return *live
+	}
+	if m.stream != nil {
+		return m.stream.Events
+	}
+	return nil
+}
+
+// streamDropped 是超出上限被丢掉的事件数（只在流结束后知道）。
+func (m *Model) streamDropped() int {
+	if m.stream == nil {
+		return 0
+	}
+	return m.stream.Dropped
+}
+
+// formatMillis 把时长写成「0.32s」这种一眼能读的形式。
+func formatMillis(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return strconv.FormatFloat(d.Seconds(), 'f', 2, 64) + "s"
+}
+
+// streamBody 是响应区正文里的事件流列表。
+func (m *Model) streamBody(c ui.C) {
+	theme := c.Theme()
+	events := m.streamEvents()
+	if len(events) == 0 {
+		// 加载态与空态分开：还在连的时候不能说「暂无事件」。
+		if m.streamBusy {
+			ui.Row(c).Gap(px(8)).Items(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "正在接收事件…").FontSize(fs(11)).Muted()
+			})
+			return
+		}
+		ui.Text(c, "这条流还没有数据。").
+			FontSize(12).Muted().MaxLines(2)
+		return
+	}
+	ui.Column(c).FillWidth().Gap(px(2)).Children(func() {
+		for _, event := range events {
+			m.streamEventRow(c, event, theme)
+		}
+		// 丢弃提示：不静默截断，明确告诉用户「后面还有，只是没留」。
+		if dropped := m.streamDropped(); dropped > 0 {
+			ui.Text(c, "已丢弃 "+strconv.Itoa(dropped)+" 条（超过上限 2000 条 / 8MB）").
+				FontSize(fs(10)).Color(theme.Warning)
+		}
+	})
+}
+
+// streamEventRow 是一条事件：时间戳 + 类型 + 内容。
+//
+// 时间戳固定宽度右对齐，事件列表才扫得动；内容单行 Ellipsis（全局 EllipsisTooltips
+// 已开，悬停能看全文）。
+func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, theme *base.Theme) {
+	tint := theme.MutedForeground
+	label := event.Name
+	switch event.Kind {
+	case "message":
+		tint = theme.Foreground
+		if label == "" {
+			label = "data"
+		}
+	case "sent":
+		tint = theme.Primary
+		label = "→ " + label
+	case "comment":
+		tint = theme.MutedForeground
+		label = "心跳"
+	case "open":
+		tint = theme.Success
+		label = "已连接"
+	case "close":
+		tint = theme.MutedForeground
+		label = "关闭"
+	case "error":
+		tint = theme.Danger
+		label = "错误"
+	}
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).PadY(px(1)).Children(func() {
+		ui.Text(c, formatMillis(event.At)).FontSize(fs(10)).Mono().Muted().
+			Width(px(56)).Shrink(0)
+		ui.Text(c, label).FontSize(fs(10)).Mono().Color(tint).Width(px(64)).Shrink(0).Ellipsis()
+		if event.Data == "" {
+			ui.Text(c, "").Grow(1)
+			return
+		}
+		ui.Text(c, event.Data).FontSize(fs(11)).Mono().Color(tint).
+			Grow(1).MinWidth(0).Ellipsis()
+	})
+}
+
+// stopStream 让用户主动结束正在跑的流。
+//
+// 只取消 context，收尾（标记 Stopped、补 close 事件、清 busy）都由发送侧那条
+// goroutine 自己完成 —— 界面线程不碰后台状态。
+func (m *Model) stopStream() {
+	if m.streamStop == nil {
+		return
+	}
+	m.streamStop()
+	m.streamStop = nil
+}
