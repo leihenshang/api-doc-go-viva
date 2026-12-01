@@ -140,11 +140,13 @@ func TestReqDocsPreviewThenEdit(t *testing.T) {
 		t.Fatalf("回到预览应收起输入框并重新排版：%v", painted(driver))
 	}
 
-	// 预览区整块也可点：点预览内容同样进编辑态。
+	// 预览区不再「点内容进编辑」：它套了 TextSelectionArea 用来选字，
+	// 点下去是选区起点。进编辑统一走右上角「编辑」（上面已验过）。
+	// 这里补一条：点预览区不应误进编辑态。
 	click(t, driver, "文档预览")
 	pump(t, driver)
-	if !model.docsEditing {
-		t.Fatal("点预览区应进编辑态")
+	if model.docsEditing {
+		t.Fatal("点预览区不该再进编辑态（那里要留给选字）")
 	}
 }
 

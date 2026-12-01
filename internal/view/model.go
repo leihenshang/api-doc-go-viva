@@ -115,6 +115,8 @@ type docState struct {
 	// segs 是「正文里有 mermaid 块」时的分段结果（文本段 / mermaid 段交替）；
 	// 为空表示走单 Document 的老路径。
 	segs []*docSegmentView
+	// sel 是预览区的文本选区（viva 的 TextSelectionArea 状态），按标签各自独立。
+	sel ui.TextSelectionState
 }
 
 // docEditor 是一篇文档的编辑状态：正文可改，frontmatter 原样保留。

@@ -592,11 +592,13 @@ func (m *Model) docsTab(c ui.C) {
 
 // docsPreview 是文档分段的只读视图：整块可点进编辑态，右上角另有「编辑」按钮。
 func (m *Model) docsPreview(c ui.C) {
+	// 不再「点内容进编辑态」：预览区套了 TextSelectionArea 用来选字，
+	// 点下去是选区起点，不该同时触发切换。进编辑走右上角的「编辑」。
 	area := ui.Column(c).FillWidth().Gap(px(6)).Pad(px(2)).
-		Hit(ui.ID(c), "文档预览").Tooltip("点击编辑这个接口的文档")
+		Hit(ui.ID(c), "文档预览").Tooltip("可选中文字复制；要修改点右上角「编辑」")
 	area.Children(func() {
 		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, "点击内容或「编辑」修改").FontSize(fs(11)).Muted()
+			ui.Text(c, "可选中文字复制；要修改点右侧「编辑」").FontSize(fs(11)).Muted()
 			ui.Spacer(c)
 			if ui.Button(c, "编辑").Ghost().Small().Tooltip("编辑概述与 Markdown 原文").Clicked() {
 				c.After(func() { m.docsEditing = true })
@@ -608,9 +610,6 @@ func (m *Model) docsPreview(c ui.C) {
 		}
 		m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file), m.paneWidth(c))
 	})
-	if area.Clicked() {
-		c.After(func() { m.docsEditing = true })
-	}
 }
 
 // responsePanel 是请求页下方的响应区：状态行固定，正文滚动。
@@ -1150,7 +1149,17 @@ func (m *Model) docPreviewPane(c ui.C, textWidth float32) {
 
 // previewBlock 把一段 Markdown 排好版画进当前布局（不加滚动容器，由调用方决定）。
 // base 是源文本所在目录：图片的相对路径按它解析。
+// previewBlock 渲染 Markdown 预览。
+//
+// 外面套 TextSelectionArea：用户要能选中预览里的文字再复制（viva 提供现成的选区容器，
+// 它对「应用自己画的文本」同样有效）。状态存在 m.docs.sel，按标签各自独立。
 func (m *Model) previewBlock(c ui.C, source, key, base string, width float32) {
+	ui.TextSelectionArea(c, &m.docs.sel).Children(func() {
+		m.previewBlockBody(c, source, key, base, width)
+	})
+}
+
+func (m *Model) previewBlockBody(c ui.C, source, key, base string, width float32) {
 	height := m.previewHeight(c, key, source, base, width)
 	segs := m.docs.segs
 	if len(segs) == 0 {
