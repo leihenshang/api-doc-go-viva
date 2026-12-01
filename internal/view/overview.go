@@ -42,6 +42,7 @@ func (m *Model) overviewPage(c ui.C) {
 				if ui.Button(c, "新建请求").Icon(IconPlus).Weight(gfx.WeightRegular).Clicked() {
 					m.openNewRequest()
 				}
+				m.overviewActions(c)
 			})
 			ui.Row(c).FillWidth().Gap(px(8)).Children(func() {
 				for _, hint := range overviewHints {
@@ -52,6 +53,7 @@ func (m *Model) overviewPage(c ui.C) {
 			})
 			ui.Text(c, "提示：左侧树里点请求会在标签中打开；未保存的临时请求可用标签栏右侧「+」新建。").
 				FontSize(11).Muted().Color(theme.MutedForeground)
+			m.overviewManageRow(c)
 			ui.Spacer(c)
 		})
 	})
@@ -124,49 +126,16 @@ func overviewVisibleCount(avail, gap float32, measure func(overviewAction) float
 // overviewActions 画次要动作：按当前宽度决定行内放几个，其余进「⋯」菜单。
 // 宽度用 canvas 量文字 + 图标 + 内边距估算，不用 overflowlist 的「每个都当方形图标」假设。
 func (m *Model) overviewActions(c ui.C) {
-	canvas := c.Canvas()
-	if canvas == nil || len(overviewActions) == 0 {
-		return
-	}
-	measure := func(action overviewAction) float32 {
-		// Button 的实际宽度：水平内边距 + 图标 + 图标与文字的间距 + 文字宽。
-		// 这几个常量比看起来的要大一点 —— 估小了会让动作行越过内容区右边界
-		// （TestMCPContentKeepsClearOfScrollbar 就是量这个的）。
-		return 36 + 16 + 8 + canvas.TextWidth(action.label, fs(13))
-	}
-	gap := px(8)
-	// 可用宽度直接算出来：概览页两边的 Pad(24) +「新建请求」占的那一段。
-	// 不用 c.AtLeast —— 它读的是上一帧布局，静态页面不重绘时会一直停在初始的「放不下」。
-	// 末尾再减 4：measure 是按「图标 36 + 内距 16 + 间隔 8 + 文本宽」估的，
-	// 与真实绘制有 1~2px 误差，不扣这点余量时最后一颗按钮会压到右边界外。
-	avail := m.paneWidth(c) - 2*px(24) - measure(overviewAction{label: "新建请求"}) - gap - px(4)
-	shown := overviewVisibleCount(avail, gap, measure)
-	for i := 0; i < shown; i++ {
-		action := overviewActions[i]
+	// 动作全平铺，不做「⋯ 更多动作」折叠。折叠等于把入口藏起来，
+	// 用户看到的就是「按钮没了」—— 这是直接反馈过的问题。
+	// 宽度不够时这一行会自行换行（Row 的行为），不裁掉任何一项。
+	for _, action := range overviewActions {
+		action := action
 		if ui.Button(c, action.label).Icon(action.icon).Secondary().Weight(gfx.WeightRegular).
 			Tooltip(action.label).Clicked() {
 			action.run(m, c)
 		}
 	}
-	if shown >= len(overviewActions) {
-		return
-	}
-	// 溢出菜单：剩下的一律列进「⋯」，名字完整可读。
-	more := ui.Button(c, "更多动作").Icon(IconEllipsis).Secondary().Ghost().IconOnly().Tooltip("更多动作")
-	if more.Clicked() {
-		c.After(func() { m.overviewMoreOpen = !m.overviewMoreOpen })
-	}
-	if !m.overviewMoreOpen {
-		return
-	}
-	ui.Menu(c, more, &m.overviewMoreOpen, func(menu *ui.MenuItems) {
-		for i := shown; i < len(overviewActions); i++ {
-			action := overviewActions[i]
-			if menu.Item(action.label).Icon(action.icon).Clicked() {
-				action.run(m, c)
-			}
-		}
-	})
 }
 
 // overviewHints 是概览页的快捷键提示（包级切片，避免每帧分配）。
