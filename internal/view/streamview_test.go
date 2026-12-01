@@ -254,3 +254,48 @@ func TestWaitBackoffWaits(t *testing.T) {
 		t.Fatalf("第 0 次退避应约 500ms，实际 %v", elapsed)
 	}
 }
+
+// 重连场景：streamLive 是累积的整场历史，m.stream 只是最后一次连接的片段。
+// 取数据时必须优先累积快照，否则重连后前面几次的事件全丢。
+func TestStreamEventsPrefersAccumulatedSnapshot(t *testing.T) {
+	col, err := explorer.Load(writeCollectionWithSSE(t))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(col, "", nil)
+
+	// 最后一次连接：只有 1 条
+	m.stream = &send.Stream{Events: []send.StreamEvent{
+		{Kind: "message", At: 900 * time.Millisecond, Data: "connection:4"},
+	}}
+	// 整场历史：4 次连接 + 3 条重连提示
+	accumulated := []send.StreamEvent{
+		{Kind: "open", At: 0},
+		{Kind: "message", At: 10 * time.Millisecond, Data: "connection:1"},
+		{Kind: "reconnect", At: 0, Data: "连接断开，第 1 次重连"},
+		{Kind: "message", At: 300 * time.Millisecond, Data: "connection:2"},
+		{Kind: "reconnect", At: 0, Data: "连接断开，第 2 次重连"},
+		{Kind: "message", At: 600 * time.Millisecond, Data: "connection:3"},
+		{Kind: "reconnect", At: 0, Data: "连接断开，第 3 次重连"},
+		{Kind: "message", At: 900 * time.Millisecond, Data: "connection:4"},
+	}
+	snap := append([]send.StreamEvent(nil), accumulated...)
+	m.streamLive.Store(&snap)
+
+	events := m.streamEvents()
+	if len(events) != len(accumulated) {
+		t.Fatalf("应返回累积的 %d 条，实际 %d（说明退回了 m.stream 那一段）",
+			len(accumulated), len(events))
+	}
+	// 重连提示也在
+	reconnects := 0
+	for _, event := range events {
+		if event.Kind == "reconnect" {
+			reconnects++
+		}
+	}
+	if reconnects != 3 {
+		t.Fatalf("应有 3 条重连提示，实际 %d", reconnects)
+	}
+}

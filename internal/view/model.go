@@ -1462,8 +1462,11 @@ func (m *Model) start(entry *explorer.Entry) {
 				s = send.StreamSSE(streamCtx, plan, sink)
 			}
 			out, stream = s.Outcome, &s
-			snap := append([]send.StreamEvent(nil), s.Events...)
-			m.streamLive.Store(&snap)
+			// 收尾用 push() 而不是拿 s.Events 覆盖：s 是最后一次 ReadLoop 的结果，
+			// 重连过的连接里它只有最后一段；界面要的是**整场**的历史，那份在 buf 里。
+			// 这一行原来写的是 «snap := s.Events; Store(&snap)»，于是重连后
+			// 前面几次连接的事件、以及「重连」提示全被抹掉（真机验证发现的）。
+			push()
 			streamCancel()
 		} else {
 			out = send.Do(context.Background(), plan)
