@@ -66,17 +66,8 @@ func (m *Model) statusActions(c ui.C) {
 	if mockButton.Clicked() {
 		m.openMock()
 	}
-	_, syncHint := m.syncLabel()
-	syncButton := ui.Button(c, "同步").Icon(IconSend).Ghost().XSmall().Weight(gfx.WeightRegular).Tooltip(syncHint)
-	if !hasCollection {
-		syncButton.Disabled(true)
-	}
-	if syncButton.Clicked() {
-		c.After(func() {
-			m.overview = true
-			m.invalidator.Invalidate()
-		})
-	}
+	// 底栏不放同步入口：同步是按集合的，入口留在集合详情与集合树的菜单里，
+	// 免得底栏的「同步」看起来像在同步「全部集合」。
 
 	mockDot := m.pal.border
 	if m.mock.running {

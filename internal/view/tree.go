@@ -550,6 +550,10 @@ func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
 			m.openNewFolderIn("")
 		})
 	}
+	if menu.Item("打开所在目录").Icon(IconFolderOpen).Clicked() {
+		c.After(func() { m.revealRoot(root) })
+	}
+	menu.Separator()
 	if menu.Item("导入 cURL…").Icon(IconImport).Clicked() {
 		c.After(func() {
 			if m.active != root && root >= 0 && root < len(m.roots) {
