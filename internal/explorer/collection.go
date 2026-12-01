@@ -28,7 +28,11 @@ const manifestName = "opencollection.yml"
 const (
 	KindHTTP = "http"
 	KindGRPC = "grpc"
-	KindDoc  = "doc"
+	// KindSSE / KindWS 是流式接口：一个持续吐事件，一个双向收发。
+	// 它们和 http 共用 http 段的地址与认证，只是发送与展示方式不同。
+	KindSSE = "sse"
+	KindWS  = "websocket"
+	KindDoc = "doc"
 )
 
 // skipDirs 不是条目的分组目录（与客户端一致：环境与图片资源各自管理）。
@@ -235,7 +239,7 @@ func (c *Collection) readEntry(path, group string) (*Entry, error) {
 	if kind == "" {
 		kind = KindHTTP
 	}
-	if kind != KindHTTP && kind != KindGRPC {
+	if kind != KindHTTP && kind != KindGRPC && kind != KindSSE && kind != KindWS {
 		return nil, nil
 	}
 	rel, relErr := filepath.Rel(c.Dir, path)
@@ -255,7 +259,7 @@ func (c *Collection) readEntry(path, group string) (*Entry, error) {
 		Summary: file.Summary,
 		Payload: file,
 	}
-	if kind == KindHTTP {
+	if kind == KindHTTP || kind == KindSSE || kind == KindWS {
 		entry.Method = strings.ToUpper(file.HTTP.Method)
 		entry.URL = file.HTTP.URL
 	}

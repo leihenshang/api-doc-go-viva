@@ -87,6 +87,20 @@ type Response struct {
 	IsGRPC       bool              `json:"isGrpc"`
 	GRPCCode     int               `json:"grpcCode"`
 	Trailers     map[string]string `json:"trailers"`
+	// 流式（SSE / WebSocket）额外暴露的字段。非流式请求里 Events 为空、IsStream 为 false，
+	// 所以同一份断言脚本在两类请求上都能跑（不会因为 res.events 不存在而报 TypeError）。
+	IsStream    bool             `json:"isStream"`
+	FirstByteMs int64            `json:"firstByteMs"`
+	Stopped     bool             `json:"stopped"`
+	Events      []StreamEventRef `json:"events"`
+}
+
+// StreamEventRef 是暴露给脚本的一条流事件（字段名短，断言里写起来省事）。
+type StreamEventRef struct {
+	Name string `json:"name"`
+	Data string `json:"data"`
+	ID   string `json:"id"`
+	AtMs int64  `json:"at"` // 相对开始的毫秒数
 }
 
 // Runner 一次请求生命周期内的脚本会话：变量在 pre → send → post 之间贯穿。
@@ -258,6 +272,10 @@ func (r *Runner) newVM(res *Response) *goja.Runtime {
 			"isGrpc":       res.IsGRPC,
 			"grpcCode":     res.GRPCCode,
 			"trailers":     res.Trailers,
+			"isStream":     res.IsStream,
+			"firstByteMs":  res.FirstByteMs,
+			"stopped":      res.Stopped,
+			"events":       res.Events,
 		})
 	}
 	return vm
