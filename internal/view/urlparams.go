@@ -155,6 +155,9 @@ func (m *Model) syncURLFromParams() {
 		return
 	}
 	m.req.url = next
+	// 地址栏在这一帧里已经声明过（参数表排在它下面），框里的文字要立刻跟上，
+	// 否则界面上会慢一帧——列表里刚敲的 query 在地址栏里看不见。
+	m.pushURLToField()
 	// 地址栏在这一帧里早就画完了：要一帧重绘才看得见新的 query。
 	m.invalidator.Invalidate()
 }

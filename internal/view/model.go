@@ -115,8 +115,15 @@ type docState struct {
 	// segs 是「正文里有 mermaid 块」时的分段结果（文本段 / mermaid 段交替）；
 	// 为空表示走单 Document 的老路径。
 	segs []*docSegmentView
-	// sel 是预览区的文本选区（viva 的 TextSelectionArea 状态），按标签各自独立。
-	sel ui.TextSelectionState
+	// pv 是预览区自己的选区（见 previewsel.go）：预览是自绘文本，
+	// ui.TextSelectionArea 收集不到这些字，所以偏移与拖动都自己管。
+	pv previewSel
+	// pvKey 是本帧这块预览的缓存键，pvReady 表示它走的是单一 MarkdownView
+	// （能按坐标换算偏移）；mermaid 分段预览为 false。
+	pvKey   string
+	pvReady bool
+	// previewHandlers 是预览控件的指针处理器：声明一次、跨帧复用。
+	previewHandlers ui.Handlers
 }
 
 // docEditor 是一篇文档的编辑状态：正文可改，frontmatter 原样保留。
@@ -573,6 +580,9 @@ type workspaceUI struct {
 	// 少了它刚进编辑态就会被判成「失焦」立刻退出。
 	summaryEditing bool
 	summaryFocus   bool
+	// summaryAuto 记住「进编辑态那一帧已经要过焦点了」：AutoFocus 每帧声明一次
+	// 就会把焦点一直按在输入框上，用户点别处也走不掉（见 panes.go 的 summaryLine）。
+	summaryAuto bool
 }
 
 // Model 一次运行的界面状态。
@@ -603,6 +613,12 @@ type Model struct {
 	urlCandidates  []string
 	urlMatches     []string
 	urlCandFor     int // 候选按集合版本缓存，-1 表示还没建
+	// urlBox 是地址栏的文本框（见 urlbar.go）：绑 *ui.Field 才拿得到光标与选区。
+	// urlMirror 是两边（框 / m.req.url）上次一致时的文本，用来判断这一帧是谁改了它。
+	urlBox    *ui.Field
+	urlMirror string
+	// urlFocused 记住地址框是否拿到过焦点：交回焦点时整理一次地址（域名变量化）。
+	urlFocused bool
 
 	// 概览页「更多动作」菜单的开关（放不下的动作按钮收在这里）。
 	overviewMoreOpen bool
@@ -632,9 +648,6 @@ type Model struct {
 	// tabFollowed 是上一次自动跟随的标签下标：只在换标签时把条滚过去；
 	// 用户自己横扫或点箭头之后，不再每帧把他拽回当前标签。
 	tabFollowed int
-	// splitDrag 是请求 / 响应之间那条透明分隔条的拖动状态。
-	splitDrag splitDrag
-	dragSplit ui.DragState
 	// tabStrip 是页签条的滚动状态；tabOverflow 表示它装不下（决定左右箭头是否出现）。
 	tabStrip     *ui.ScrollState
 	tabOverflows bool
@@ -646,13 +659,19 @@ type Model struct {
 	autoSavePending bool
 	autoSaveDocAt   time.Time
 
-	theme  ui.Theme
-	pal    palette
+	theme ui.Theme
+	pal   palette
+	// canvas 是本帧的绘制面：少数地方要按**显示宽度**（而不是字数）截断文字，
+	// 比如响应示例下拉的标签——按字数截会因字形宽度不同被渲染层再截一次。
+	canvas *gfx.Canvas
 	split  ui.SplitterState
 	rsplit ui.SplitterState
 	hsplit ui.SplitterState
 	// docSplit 是文档编辑态的左右分栏位置（左源码 / 右预览）。
 	docSplit ui.SplitterState
+	// mdSplit 是 Markdown 文档页双屏态的分栏位置（左源码 / 右预览）。
+	// 与 docSplit 不同：那个是请求「文档」分段里的分栏，这个是集合树里打开的 .md 页。
+	mdSplit ui.SplitterState
 	// tree 是集合树：行由 rebuildTree 摊平，展开状态、过滤词、集合根本身变化时重建。
 	tree      ui.TreeState
 	rows      []treeRow
@@ -885,6 +904,7 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 	m.rsplit.Pos = px(260)
 	m.hsplit.Pos = px(460)
 	m.docSplit.Pos = px(420)
+	m.mdSplit.Pos = px(420)
 	m.overview = true
 	m.menuRoot = -1
 	m.expanded = map[string]bool{}

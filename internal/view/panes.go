@@ -57,7 +57,13 @@ func (m *Model) summaryLine(c ui.C) {
 		}
 		return
 	}
-	field := ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").FillWidth().AutoFocus()
+	field := ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").FillWidth()
+	if !m.ui.summaryAuto {
+		// 只在这一帧要焦点。AutoFocus 是「每帧都请求焦点」，连着声明就会把焦点按回
+		// 输入框：用户点别处之后焦点立刻被抢回来，失焦永远不发生，编辑态也就退不出去。
+		field = field.AutoFocus()
+		m.ui.summaryAuto = true
+	}
 	if field.Changed() {
 		m.markEdited()
 	}
@@ -76,13 +82,17 @@ func (m *Model) summaryLine(c ui.C) {
 		m.ui.summaryFocus = true
 	case m.ui.summaryFocus:
 		// 焦点曾经在输入框上、这一帧走了：用户点了别处，收回到文本态。
-		c.After(m.endSummaryEdit)
+		//
+		// 这里直接改状态，不走 c.After：AfterPaint 只在点击 / 指针事件的那次绘制里
+		// 生效，普通绘制里排进去的回调会被**丢弃**。失焦到「没有控件的空白处」正好
+		// 落在普通绘制里，走 After 就等于永远不退出，编辑态一直挂着。
+		m.endSummaryEdit()
 	}
 }
 
 // beginSummaryEdit 把标题下方的概述换成输入框（下一帧它会自动拿走焦点）。
 func (m *Model) beginSummaryEdit() {
-	m.ui.summaryEditing, m.ui.summaryFocus = true, false
+	m.ui.summaryEditing, m.ui.summaryFocus, m.ui.summaryAuto = true, false, false
 	m.invalidator.Invalidate()
 }
 
@@ -91,7 +101,7 @@ func (m *Model) endSummaryEdit() {
 	if !m.ui.summaryEditing {
 		return
 	}
-	m.ui.summaryEditing, m.ui.summaryFocus = false, false
+	m.ui.summaryEditing, m.ui.summaryFocus, m.ui.summaryAuto = false, false, false
 	m.invalidator.Invalidate()
 }
 
@@ -108,14 +118,31 @@ func (m *Model) requestBar(c ui.C, entry *explorer.Entry) {
 		if ui.Select(c, &m.req.method, httpMethods, nil).Width(px(120)).Changed() {
 			m.markEdited()
 		}
-		address := ui.TextField(c, &m.req.url, "地址", "{{host}}/api/users").Grow(1)
-		if m.varTipField(address, m.req.url).Changed() {
+		// 地址栏绑 *ui.Field（见 urlbar.go）：候选插入、Tab 选取与 {{ 补全都要知道
+		// 光标在哪，绑字符串只剩整段赋值。真源仍是 m.req.url，同步由 syncURLEdits 接管。
+		address := ui.TextField(c, m.urlField(), "地址", "{{host}}/api/users").
+			Grow(1).OnKey(m.urlKey)
+		address = m.varTipField(address, m.req.url)
+		if m.syncURLEdits() {
 			m.markEdited()
 			// 地址里写了 query 就同步解析进「请求参数」表；只读地址、不回写地址，
 			// 免得用户打字时光标被挪走。
 			m.syncParamsFromURL()
 			// 地址一变就重算候选：环境变量名 + 集合里已有 URL。
 			m.refreshURLSuggest()
+		}
+		// 交回焦点（用户改完地址去做别的事）时整理一次：域名在环境里配成了变量
+		// 就换成 {{变量}}，这样切换环境才真的会换域名。
+		//
+		// 失焦这一帧直接做，不走 c.After：点在没有控件的空白处时，清焦点发生在一帧
+		// 非事件绘制里，而 AfterPaint「只在点击 / 指针事件的那次绘制里生效，普通绘制
+		// 里被忽略」——回调是被丢掉，不是延后，域名回写就永远不发生了。
+		switch {
+		case m.urlFieldFocused(c, address):
+			m.urlFocused = true
+		case m.urlFocused:
+			m.urlFocused = false
+			m.commitURL()
 		}
 		m.urlSuggest(c, address)
 		saveLabel := "保存请求"
@@ -195,7 +222,9 @@ func (m *Model) refreshURLSuggest() {
 		}
 	}
 	m.urlMatches = matches
-	m.urlPopoverOpen = len(matches) > 0
+	// 域名在环境里配成了变量时也把列表打开：那条「换成 {{host}}」是用户找的东西，
+	// 只是候选文本不含它（地址里还没有 {{）时列表会空着不弹。
+	m.urlPopoverOpen = len(matches) > 0 || m.hostVariableCandidate() != ""
 }
 
 // urlCandidatesAll 是全部候选：`{{变量名}}` 与集合里出现过的 URL。
@@ -226,34 +255,53 @@ func (m *Model) urlCandidatesAll() []string {
 	return out
 }
 
-// urlSuggest 是地址栏下方的补全列表：点一条就写回地址（值仍是自由文本，不锁死）。
+// urlSuggest 是地址栏下方的补全列表：点一条就**插到光标处**（值仍是自由文本，不锁死）。
+//
+// 以前是整段赋值 —— 光标后面的内容会被冲掉（「点添加，变量名后面的 URL 就消失了」）。
+// 现在统一走 insertURLCandidate：与 Tab 选取同一条插入路径。
 func (m *Model) urlSuggest(c ui.C, anchor ui.Box) {
-	if !m.urlPopoverOpen || len(m.urlMatches) == 0 {
+	// 域名已经配成变量的那条不需要候选文本（地址里还没有 {{），单独算一次：
+	// 只有它也算「有内容可弹」，列表就不会因为候选为空而整块不出现。
+	host := m.hostVariableCandidate()
+	if !m.urlPopoverOpen || (len(m.urlMatches) == 0 && host == "") {
 		return
 	}
 	ui.Popover(c, anchor, &m.urlPopoverOpen, ui.PopoverSpec{
 		Align: ui.Start, Padding: 4, Instant: true, KeepOpenOnAnchor: true,
 	}, func() {
 		ui.Column(c).FillWidth().Gap(px(2)).Children(func() {
-			for _, candidate := range m.urlMatches {
-				text := candidate
-				row := ui.Row(c).FillWidth().Items(ui.Center).PadX(px(8)).PadY(px(4)).
-					Radius(px(4)).Hover(ui.Look{}.Background(c.Theme().Hover))
+			// 域名已经配成变量时，先给一条「换成 {{host}}」：这条不是插入，
+			// 而是把地址前缀整个换掉（换完之后切换环境就会换域名）。
+			if host != "" {
 				hit := ui.ID(c)
-				row = row.Hit(hit, "补全 "+text)
+				row := ui.Row(c).FillWidth().Items(ui.Center).PadX(px(8)).PadY(px(4)).
+					Radius(px(4)).Hover(ui.Look{}.Background(c.Theme().Hover)).
+					Hit(hit, "换成 "+host).Tooltip("这个域名在环境里已经是变量了，换掉它才能跟着环境走")
 				row.Children(func() {
-					ui.Text(c, text).FontSize(fs(12)).Mono().Ellipsis()
+					ui.Text(c, "换成 "+host).FontSize(fs(12)).Mono().Ellipsis()
 				})
 				if row.Clicked() {
 					c.After(func() {
-						m.req.url = text
-						// 候选里带 query 时同样要进参数表：保存时地址只留 base，
-						// 不解析就等于把 query 丢了。
+						m.setURLText(host)
+						m.req.url, m.urlMirror = host, host
 						m.syncParamsFromURL()
 						m.urlPopoverOpen = false
 						m.markEdited()
 						m.invalidator.Invalidate()
 					})
+				}
+			}
+			for _, candidate := range m.urlMatches {
+				text := candidate
+				row := ui.Row(c).FillWidth().Items(ui.Center).PadX(px(8)).PadY(px(4)).
+					Radius(px(4)).Hover(ui.Look{}.Background(c.Theme().Hover))
+				hit := ui.ID(c)
+				row = row.Hit(hit, "补全 "+text).Tooltip("插入到光标处（Tab 也行）")
+				row.Children(func() {
+					ui.Text(c, text).FontSize(fs(12)).Mono().Ellipsis()
+				})
+				if row.Clicked() {
+					c.After(func() { m.insertURLCandidate(text) })
 				}
 			}
 		})
@@ -631,53 +679,81 @@ func (m *Model) authTab(c ui.C) {
 	}
 }
 
-// docsTab 是接口文档：默认只读预览，点预览区或「编辑」才进编辑态。
-// 编辑态只放概述与 Markdown 原文 —— 左右分栏时左栏只有 400 多像素，
-// 再并排一列实时预览会把两边都挤没；要看效果就切回预览。
+// docsTab 是接口文档：默认只读预览，点「编辑」才进编辑态。
+// 编辑态左写右看，分隔条可拖；两栏头部等高，正文从同一条水平线开始。
+//
+// 这一段自己管高度（外层不套滚动区，见 requestPane）：编辑框与预览框要占满
+// 当前 tab，而不是各自缩成默认那几行。
 func (m *Model) docsTab(c ui.C) {
 	if !m.docsEditing {
 		m.docsPreview(c)
 		return
 	}
-	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-		ui.Text(c, "概述").FontSize(fs(11)).Muted()
-		if ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").Grow(1).Changed() {
-			m.markEdited()
-		}
-	})
-	// 左写右看：分隔条可拖。宽度按标签记（m.docSplit），换请求不会跳回默认值。
-	ui.Row(c).FillWidth().Grow(1).Children(func() {
-		ui.Column(c).Width(m.docSplit.Pos).MinWidth(0).FillHeight().Gap(px(6)).Children(func() {
-			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-				ui.Text(c, "详细说明（Markdown）").FontSize(fs(11)).Muted()
-				ui.Spacer(c)
-				if ui.Button(c, "只看预览").Ghost().Small().Tooltip("完成编辑，回到预览").Clicked() {
-					c.After(func() { m.docsEditing = false })
-				}
-			})
-			if ui.TextArea(c, &m.req.docs, "详细说明", "支持标题、列表、表格与代码块").
-				FillWidth().Grow(1).Changed() {
+	ui.Column(c).Fill().Gap(px(8)).Children(func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+			ui.Text(c, "概述").FontSize(fs(11)).Muted()
+			if ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").Grow(1).Changed() {
 				m.markEdited()
 			}
 		})
-		m.splitHandle(c, &m.docSplit, px(240), px(240))
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Pad(px(6)).Children(func() {
-			ui.Text(c, "预览").FontSize(fs(11)).Muted()
-			if strings.TrimSpace(m.req.docs) == "" {
-				ui.Text(c, "左边写的内容会实时出现在这里").FontSize(fs(12)).Muted()
-				return
-			}
-			// 预览按可用宽度缓存：拖动分隔条时宽度变了要重排，缓存键里带宽度。
-			m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file), m.docSplit.Pos)
+		// 左写右看：分隔条可拖。宽度按标签记（m.docSplit），换请求不会跳回默认值。
+		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Width(m.docSplit.Pos).MinWidth(0).FillHeight().Children(func() {
+				m.docsPaneHead(c, "详细说明（Markdown）", func() {
+					if ui.Button(c, "只看预览").Ghost().Small().Tooltip("完成编辑，回到预览").Clicked() {
+						c.After(func() { m.docsEditing = false })
+					}
+				})
+				if ui.TextArea(c, &m.req.docs, "详细说明", "支持标题、列表、表格与代码块").
+					FillWidth().Grow(1).MinHeight(0).Changed() {
+					m.markEdited()
+				}
+			})
+			ui.Splitter(c, &m.docSplit).Mins(px(240), px(240)).
+				Hit(ui.ID(c), "拖动调整文档与预览的宽度")
+			ui.Column(c).Grow(1).MinWidth(0).FillHeight().
+				HitWith(ui.ID(c), "文档编辑预览", gfx.HitOptions{Role: gfx.RoleGroup}).Children(func() {
+				m.docsPaneHead(c, "预览", nil)
+				ui.Scroll(c).Grow(1).FillWidth().MinHeight(0).Scrollbars().Children(func() {
+					if strings.TrimSpace(m.req.docs) == "" {
+						ui.Text(c, "左边写的内容会实时出现在这里").FontSize(fs(12)).Muted()
+						return
+					}
+					// 预览按可用宽度缓存：拖动分隔条时宽度变了要重排，缓存键里带宽度。
+					m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file),
+						m.docsPreviewWidth(c))
+				})
+			})
 		})
+	})
+}
+
+// docsPreviewWidth 是「文档」分段编辑态右栏可用的文字宽度：
+// 整块宽度减去左栏与分隔条，再留一点卡片内边距。
+func (m *Model) docsPreviewWidth(c ui.C) float32 {
+	return max(m.paneWidth(c)-m.docSplit.Pos-px(8)-2*px(6), 80)
+}
+
+// docsPaneHeadHeight 是文档分段两栏头部行的高度：左右必须一样，否则两栏正文的起点会错开。
+const docsPaneHeadHeight = 30
+
+// docsPaneHead 画一栏的头部：标题靠左、可选动作靠右，行高固定。
+// 固定行高是为了让两栏正文从同一条线开始；靠右的小按钮在行内居中，不把行撑高。
+func (m *Model) docsPaneHead(c ui.C, title string, action func()) {
+	ui.Row(c).FillWidth().Height(px(docsPaneHeadHeight)).Items(ui.Center).Gap(px(8)).Children(func() {
+		ui.Text(c, title).FontSize(fs(11)).Muted()
+		ui.Spacer(c)
+		if action != nil {
+			action()
+		}
 	})
 }
 
 // docsPreview 是文档分段的只读视图：整块可点进编辑态，右上角另有「编辑」按钮。
 func (m *Model) docsPreview(c ui.C) {
-	// 不再「点内容进编辑态」：预览区套了 TextSelectionArea 用来选字，
-	// 点下去是选区起点，不该同时触发切换。进编辑走右上角的「编辑」。
-	area := ui.Column(c).FillWidth().Gap(px(6)).Pad(px(2)).
+	// 不再「点内容进编辑态」：预览区套了选区，点下去是选区起点，
+	// 不该同时触发切换。进编辑走右上角的「编辑」。
+	area := ui.Column(c).Fill().Gap(px(6)).Pad(px(2)).
 		Hit(ui.ID(c), "文档预览").Tooltip("可选中文字复制；要修改点右上角「编辑」")
 	area.Children(func() {
 		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
@@ -687,11 +763,13 @@ func (m *Model) docsPreview(c ui.C) {
 				c.After(func() { m.docsEditing = true })
 			}
 		})
-		if strings.TrimSpace(m.req.docs) == "" {
-			ui.Text(c, "（还没有文档，点击这里开始写）").FontSize(fs(12)).Muted()
-			return
-		}
-		m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file), m.paneWidth(c))
+		ui.Scroll(c).Grow(1).FillWidth().MinHeight(0).Scrollbars().Children(func() {
+			if strings.TrimSpace(m.req.docs) == "" {
+				ui.Text(c, "（还没有文档，点击这里开始写）").FontSize(fs(12)).Muted()
+				return
+			}
+			m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file), m.paneWidth(c))
+		})
 	})
 }
 
@@ -1123,13 +1201,22 @@ func (m *Model) docDetail(c ui.C, entry *explorer.Entry) {
 		})
 		ui.Text(c, m.editor.metaLine).FontSize(fs(11)).Muted().Mono()
 		if m.ui.docSplit {
-			// 双屏：左写右看。
-			column := (m.contentWidth(c) - px(24) - px(1)) / 2
-			text := column - 2*px(12)
-			ui.Row(c).FillWidth().Grow(1).FillHeight().Gap(px(12)).Children(func() {
-				m.docSourcePane(c)
-				ui.Divider(c)
-				m.docPreviewPane(c, text)
+			// 工具栏横跨两栏放在上面：它只压左栏的话，右边预览比源码区高一截，
+			// 两栏内容不在同一条线上（M2）。放进左栏还会让源码区少一行高度。
+			m.docMarkdownTools(c)
+			// 左写右看：分隔条可拖，宽度记在 m.mdSplit 里。
+			ui.Row(c).FillWidth().Grow(1).FillHeight().Children(func() {
+				// 源码栏也按预览卡片的卡片内边距（card.View 的 24）留白：两栏的正文
+				// 才会从同一条水平线开始、在同一条线上结束（M2）。
+				ui.Column(c).Width(m.mdSplit.Pos).MinWidth(0).FillHeight().
+					Pad(docPanePadding).Children(func() {
+					m.docSourcePane(c)
+				})
+				ui.Splitter(c, &m.mdSplit).Mins(px(240), px(240)).
+					Hit(ui.ID(c), "拖动调整文档与预览的宽度")
+				ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+					m.docPreviewPane(c, m.docPreviewWidth(c))
+				})
 			})
 		} else {
 			// 默认全宽预览（设置里可以改成默认双屏）。
@@ -1137,6 +1224,16 @@ func (m *Model) docDetail(c ui.C, entry *explorer.Entry) {
 		}
 	})
 }
+
+// docPreviewWidth 是双屏态右栏可用的文字宽度：整幅减去源码栏、分隔条与卡片内边距。
+func (m *Model) docPreviewWidth(c ui.C) float32 {
+	width := m.contentWidth(c) - m.mdSplit.Pos - px(8) - 2*px(12)
+	return max(width, 80)
+}
+
+// docPanePadding 是双屏态源码栏的内边距：与预览卡片（card.View）的内边距一致，
+// 两栏的正文才是同一个高度基准。
+const docPanePadding = 24
 
 // docSourcePane 是源码编辑栏：用 viva 的 codeeditor——行号栏、当前行高亮、
 // 选区与滚动条都由组件自带；正文真源仍是 m.editor.text（见 docode.go）。
@@ -1151,8 +1248,6 @@ func (m *Model) docDetail(c ui.C, entry *explorer.Entry) {
 func (m *Model) docSourcePane(c ui.C) {
 	m.docCodeDocument()
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
-		// 工具栏在编辑器上方：插入位置来自文档自己的 text.Editor（见 mdinsert.go）。
-		m.docMarkdownTools(c)
 		snap := &m.docCode.Snapshot
 		snap.Placeholder = "在此编写 Markdown…"
 		snap.LineNumbers = true
@@ -1232,31 +1327,44 @@ func (m *Model) docPreviewPane(c ui.C, textWidth float32) {
 
 // previewBlock 把一段 Markdown 排好版画进当前布局（不加滚动容器，由调用方决定）。
 // base 是源文本所在目录：图片的相对路径按它解析。
-// previewBlock 渲染 Markdown 预览。
+// previewBlock 渲染 Markdown 预览，并让预览里的字可以选中复制。
 //
-// 外面套 TextSelectionArea：用户要能选中预览里的文字再复制（viva 提供现成的选区容器，
-// 它对「应用自己画的文本」同样有效）。状态存在 m.docs.sel，按标签各自独立。
+// 预览是 MarkdownView 直接画在 canvas 上的文本，没有 Text 节点，
+// ui.TextSelectionArea 收集不到，所以选字自己管（见 previewsel.go）：控件接指针与
+// Ctrl+C，选区偏移存 m.docs.pv，绘制时交给 MarkdownPaint.Selection 高亮。
 func (m *Model) previewBlock(c ui.C, source, key, base string, width float32) {
-	ui.TextSelectionArea(c, &m.docs.sel).Children(func() {
-		m.previewBlockBody(c, source, key, base, width)
-	})
+	height := m.previewHeight(c, key, source, base, width)
+	m.docs.pvKey, m.docs.pvReady = key, len(m.docs.segs) == 0
+	if m.docs.pv.key != "" && m.docs.pv.key != key {
+		// 换了内容 / 宽度：旧偏移指到别的字上了，整份作废。
+		m.docs.pv = previewSel{}
+	}
+	// 处理器只建一次：每帧现做 method value 会分配。
+	if m.docs.previewHandlers.Pointer == nil {
+		m.docs.previewHandlers = ui.Handlers{
+			Role:    gfx.RoleGroup,
+			Cursor:  gfx.PointerCursorText,
+			Pointer: m.previewPointer,
+		}
+	}
+	block := ui.Control(c, "文档预览", &m.docs.previewHandlers).FillWidth().Height(height)
+	m.previewBlockDraw(block, source, key, base, width)
+	if m.previewSelection() != "" && block.Shortcut(ui.Primary, "c") {
+		m.copyPreviewSelection()
+	}
 }
 
-func (m *Model) previewBlockBody(c ui.C, source, key, base string, width float32) {
-	height := m.previewHeight(c, key, source, base, width)
+// previewBlockDraw 把预览画进 block 的绘制回调：有 mermaid 段时按段画，否则整篇一次画完。
+func (m *Model) previewBlockDraw(block ui.Box, source, key, base string, width float32) {
 	segs := m.docs.segs
 	if len(segs) == 0 {
-		ui.Slot(c).FillWidth().Height(height).Draw(func(d *ui.DrawContext) {
-			m.docs.view.Paint(d.Canvas, components.MarkdownPaint{
-				Look: m.docs.look,
-				X:    d.Rect.X,
-				Y:    d.Rect.Y,
-			})
+		block.Draw(func(d *ui.DrawContext) {
+			m.docs.view.Paint(d.Canvas, m.previewPaint(d.Rect.X, d.Rect.Y))
 		})
 		return
 	}
 	// 有 mermaid 块：按段依次画，段间距与正文行距同源。
-	ui.Slot(c).FillWidth().Height(height).Draw(func(d *ui.DrawContext) {
+	block.Draw(func(d *ui.DrawContext) {
 		y := d.Rect.Y
 		for _, seg := range segs {
 			if seg.diagram != nil {

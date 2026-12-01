@@ -7,6 +7,7 @@ import (
 	"github.com/leihenshang/api-doc-go-share/collection"
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"github.com/leihenshang/api-doc-go-viva/internal/send"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -167,8 +168,8 @@ func (m *Model) examplePicker(c ui.C) {
 		choices = append(choices, item.File)
 	}
 	before := m.exSel
-	// 定宽 + 不增长：它默认会吃掉空出来的宽度，把右边的「保存响应」挤出去。
-	ui.Select(c, &m.exSel, choices, m.exampleLabel).Shrink(0).Grow(0).Width(px(130))
+	ui.Select(c, &m.exSel, choices, m.exampleLabel).
+		Shrink(0).Grow(0).Width(px(examplePickerWidth))
 	if m.exSel != before {
 		picked := m.exSel
 		c.After(func() { m.applyExamplePick(picked) })
@@ -176,20 +177,60 @@ func (m *Model) examplePicker(c ui.C) {
 }
 
 // exampleLabel 是下拉里一项的显示名：空串代表实时响应，其余用示例名。
+//
+// 示例名带时间戳（`12-02 00:03:01 · 200`），原样塞进 130px 宽的触发器会撑破控件、
+// 把「保存响应」挤出去，所以按**显示宽度**截断（见 fitExampleLabel），不按字数。
+// 早先按字数截 11 个字：字号相同、宽度却随数字字形变化，分钟位数字宽一点就会被
+// 渲染层再截掉一个字，模型给的 label 与画面上的字对不上——而下拉是按画面文字点选的
+// （TestResponseExamplesSaveSwitchDelete 就是这条链）。
 func (m *Model) exampleLabel(file string) string {
 	if file == "" {
 		return "当前响应"
 	}
 	for _, item := range m.exRows {
 		if item.File == file {
-			// 示例名带时间戳，原样塞进下拉会把控件撑到面板外、把「保存响应」挤掉。
-			// 留 11 而不是 12：下拉的可用宽度比这个字数略窄，多一个字符会被渲染层
-			// 再截一次，模型给的 label 与画面对不上（TestResponseExamplesSaveSwitchDelete
-			// 就是按画面文字点选的）。
-			return truncateLabel(item.Name, 11)
+			return m.fitExampleLabel(item.Name)
 		}
 	}
 	return "当前响应"
+}
+
+// fitExampleLabel 把示例名截到下拉触发器装得下的宽度。
+//
+// 预算由控件几何算出来（与 viva components/select.go 的 paintSelect 同一个算式：
+// 触发器宽 - 左内边距 - 箭头区(1+8+16) - 6，再留 4px 给像素取整），文字按主题正文字号
+// 与常规字重量出来——量的是**同一个 canvas**，所以触发器不会二次截断，
+// 模型给的文字与画面上画出来的必然一致。
+func (m *Model) fitExampleLabel(name string) string {
+	limit := m.exampleLabelWidth()
+	if m.canvas == nil || limit <= 0 {
+		// 还没画过任何一帧（纯模型侧调用）：退回按字数截，够用且不会 panic。
+		return truncateLabel(name, 11)
+	}
+	size := m.theme.Metrics.FontSizeM
+	if m.canvas.TextWidthWeight(name, size, gfx.WeightRegular) <= limit {
+		return name
+	}
+	runes := []rune(name)
+	for count := len(runes) - 1; count > 0; count-- {
+		candidate := string(runes[:count]) + "…"
+		if m.canvas.TextWidthWeight(candidate, size, gfx.WeightRegular) <= limit {
+			return candidate
+		}
+	}
+	return "…"
+}
+
+// examplePickerWidth 是「当前响应」下拉的宽度：定宽 + 不增长，
+// 它默认会吃掉空出来的宽度，把右边的「保存响应」挤出去。
+const examplePickerWidth = 130
+
+// exampleLabelWidth 是触发器里文字可用的宽度（像素）。
+func (m *Model) exampleLabelWidth() float32 {
+	// 箭头区：1px 间隔 + 8px 间隙 + 16px 图标，图标之后还有 6px（同 paintSelect）。
+	const chevronSpan = 1 + 8 + 16 + 6
+	inset := m.theme.Metrics.TextInsetX()
+	return max(px(examplePickerWidth)-inset-chevronSpan-px(4), px(24))
 }
 
 // truncateLabel 按字数截断，尾部加省略号。

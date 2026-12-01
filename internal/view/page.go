@@ -12,6 +12,8 @@ import (
 // Page 声明整窗：工具条 + （集合树 | 分隔条 | 详情）。
 // 搜索框在 sidebar 里先声明、当帧写入过滤词，随后重建树，避免一帧延迟。
 func (m *Model) Page(c ui.C) {
+	// 本帧绘制面：按显示宽度量字的地方（示例下拉的标签）用它。
+	m.canvas = c.Canvas()
 	// 含变量的输入框每帧重新登记：几何要到绘制期才定，指针移动也要靠它判断要不要重绘。
 	m.hover.zones = m.hover.zones[:0]
 	m.hover.fields = m.hover.fields[:0]
@@ -839,8 +841,11 @@ func (m *Model) requestResponsePanes(c ui.C, entry *explorer.Entry) {
 			ui.Column(c).Width(m.hsplit.Pos).MinWidth(0).FillHeight().Children(func() {
 				m.requestPane(c)
 			})
-			// 请求 / 响应之间不画竖线：透明手柄自己拖。
-			m.splitHandle(c, &m.hsplit, px(320), px(260))
+			// 分隔条用框架的 ui.Splitter：它按容器实宽自己钳制 Pos。之前手算
+			// 「容器右缘 - 手柄右缘」当过可用余量，而容器高度 / 宽度是内容决定的，
+			// 声明当帧读不到最终值，算出来的余量偏小 —— 拖两下就顶到上限拖不动了。
+			ui.Splitter(c, &m.hsplit).Mins(px(320), px(260)).
+				Hit(ui.ID(c), "拖动调整请求与响应的宽度")
 			// MinWidth(0)：响应内容（格式化 JSON 的行）不该反过来决定这一列的宽度，
 			// 否则切「原始 / 格式化」时请求列会被挤窄或放宽。
 			ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
@@ -852,8 +857,10 @@ func (m *Model) requestResponsePanes(c ui.C, entry *explorer.Entry) {
 	ui.Column(c).FillWidth().Height(m.rsplit.Pos).Children(func() {
 		m.requestPane(c)
 	})
-	// 上下分栏同样不画常驻横线：透明把手自己拖。
-	m.splitHandleH(c, &m.rsplit, px(200), px(120))
+	// 上下分栏同理交给 Splitter：容器高度是「请求 + 分隔条 + 响应」三个子项撑出来的，
+	// 声明当帧读到的还是上一帧的中间值，手算钳制会把可用区间压成几十像素。
+	ui.Splitter(c, &m.rsplit).Mins(px(200), px(120)).
+		Hit(ui.ID(c), "拖动调整请求与响应的高度")
 	ui.Column(c).Grow(1).FillWidth().Children(func() {
 		m.responsePanel(c, entry)
 	})
@@ -879,6 +886,15 @@ func (m *Model) requestPane(c ui.C) {
 			})
 			m.segOverflow(c)
 		})
+		// 「文档」分段自己管高度（编辑框与预览框要占满整个 tab），不给它套滚动区：
+		// 套上之后内容按自身高度排，编辑框就只剩默认那几行。
+		if m.tab == tabDocs {
+			ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+				m.docsTab(c)
+				m.reqNotices(c)
+			})
+			return
+		}
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Gap(px(10)).Children(func() {
 				switch m.tab {
@@ -896,26 +912,30 @@ func (m *Model) requestPane(c ui.C) {
 					m.scriptTab(c)
 				case tabAsserts:
 					m.assertsTab(c)
-				case tabDocs:
-					m.docsTab(c)
 				default:
 					m.paramsTab(c)
 				}
-				if m.req.err != "" {
-					ui.Text(c, m.req.err).FontSize(fs(11)).Color(c.Theme().Danger)
-				}
-				// 外部改动冲突：给两个明确的出路，别让用户猜「保存为什么失败」。
-				if m.req.conflict {
-					ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-						if ui.Button(c, "重新加载磁盘版本").Outline().Clicked() {
-							c.After(m.reloadRequestFromDisk)
-						}
-						if ui.Button(c, "用我的覆盖").Destructive().Clicked() {
-							c.After(m.forceSaveRequest)
-						}
-					})
-				}
+				m.reqNotices(c)
 			})
 		})
 	})
+}
+
+// reqNotices 是请求栏底部的两类提示：保存出错，与「磁盘上的版本被改过」的出路。
+// 两种分段布局（滚动区 / 撑满的文档分段）都要显示，所以单独拎出来。
+func (m *Model) reqNotices(c ui.C) {
+	if m.req.err != "" {
+		ui.Text(c, m.req.err).FontSize(fs(11)).Color(c.Theme().Danger)
+	}
+	// 外部改动冲突：给两个明确的出路，别让用户猜「保存为什么失败」。
+	if m.req.conflict {
+		ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+			if ui.Button(c, "重新加载磁盘版本").Outline().Clicked() {
+				c.After(m.reloadRequestFromDisk)
+			}
+			if ui.Button(c, "用我的覆盖").Destructive().Clicked() {
+				c.After(m.forceSaveRequest)
+			}
+		})
+	}
 }
