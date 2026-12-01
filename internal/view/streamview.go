@@ -286,3 +286,17 @@ func waitBackoff(ctx context.Context, attempt int) bool {
 		return true
 	}
 }
+
+// lastEventAt 取已有事件里最大的时间戳。
+//
+// 重连提示没有自己的时间（它不来自网络），写死 0 会让它排在列表最前面、
+// 看着像四次连接同时发生。用「上一条的时间」至少能保证它在正确的次序上。
+func lastEventAt(events []send.StreamEvent) time.Duration {
+	var latest time.Duration
+	for _, event := range events {
+		if event.At > latest {
+			latest = event.At
+		}
+	}
+	return latest
+}

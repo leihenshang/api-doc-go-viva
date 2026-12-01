@@ -1427,7 +1427,7 @@ func (m *Model) start(entry *explorer.Entry) {
 						if attempt >= maxWSReconnect || streamCtx.Err() != nil {
 							break
 						}
-						sink(send.StreamEvent{Kind: "reconnect", At: 0,
+						sink(send.StreamEvent{Kind: "reconnect", At: lastEventAt(buf),
 							Data: "第 " + strconv.Itoa(attempt+1) + " 次重连：" + handshake.Err})
 						push()
 						if !waitBackoff(streamCtx, attempt) {
@@ -1450,7 +1450,7 @@ func (m *Model) start(entry *explorer.Entry) {
 					if s.Stopped || streamCtx.Err() != nil || attempt >= maxWSReconnect {
 						break
 					}
-					sink(send.StreamEvent{Kind: "reconnect", At: 0,
+					sink(send.StreamEvent{Kind: "reconnect", At: lastEventAt(buf),
 						Data: "连接断开，第 " + strconv.Itoa(attempt+1) + " 次重连"})
 					push()
 					if !waitBackoff(streamCtx, attempt) {

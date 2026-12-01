@@ -299,3 +299,18 @@ func TestStreamEventsPrefersAccumulatedSnapshot(t *testing.T) {
 		t.Fatalf("应有 3 条重连提示，实际 %d", reconnects)
 	}
 }
+
+// 重连提示没有自己的时间，取已有事件里最大的那个。
+func TestLastEventAt(t *testing.T) {
+	events := []send.StreamEvent{
+		{At: 100 * time.Millisecond},
+		{At: 350 * time.Millisecond},
+		{At: 200 * time.Millisecond},
+	}
+	if got := lastEventAt(events); got != 350*time.Millisecond {
+		t.Fatalf("应取最大值 350ms，实际 %v", got)
+	}
+	if got := lastEventAt(nil); got != 0 {
+		t.Fatalf("空列表应为 0，实际 %v", got)
+	}
+}
