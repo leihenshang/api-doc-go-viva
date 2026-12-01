@@ -141,8 +141,10 @@ func registerTools(server *sdk.Server, svc *Service, opts ToolOptions) {
 
 	// 网络：真实发送（只读模式下不注册）
 	register(server, opts, &sdk.Tool{
-		Name:        "send_request",
-		Description: "发送一条请求（真实网络调用），返回状态码、耗时、响应头与响应正文（超长会截断）。",
+		Name: "send_request",
+		Description: "发送一条请求（真实网络调用），返回状态码、耗时、响应头与响应正文（超长会截断）。" +
+			"流式接口（sse / websocket）只收前 stream_limit 条（默认 50）或 stream_timeout_ms（默认 10000）" +
+			"内的数据，返回里会标注「已截断」，不会挂在一条永不结束的流上。",
 	}, GroupNetwork, true, svc.SendRequest)
 	register(server, opts, &sdk.Tool{
 		Name: "run_collection",

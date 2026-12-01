@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,7 +159,17 @@ type SendArgs struct {
 	Workspace string `json:"workspace,omitempty"`
 	Path      string `json:"path"`
 	Env       string `json:"env,omitempty"` // 环境名；缺省用集合里第一个
+	// StreamLimit / StreamTimeoutMs 只对流式接口（sse / websocket）生效：
+	// 默认收前 50 条或 10 秒，先到者为准 —— 流没有自然终点，全收会把上下文撑爆。
+	StreamLimit     int `json:"stream_limit,omitempty"`
+	StreamTimeoutMs int `json:"stream_timeout_ms,omitempty"`
 }
+
+// 流式请求在 MCP 侧的默认上限。
+const (
+	defaultStreamLimit   = 50
+	defaultStreamTimeout = 10 * time.Second
+)
 
 // ListRequests 列出集合里的请求与文档：方法 + 名称 + 分组 + 相对路径。
 func (s *Service) ListRequests(_ context.Context, in ListArgs) (string, error) {
@@ -396,6 +407,9 @@ func (s *Service) SendRequest(ctx context.Context, in SendArgs) (string, error) 
 		Dir:             ws.Dir,
 		FollowRedirects: &follow,
 	}
+	if entry.Kind == explorer.KindSSE || entry.Kind == explorer.KindWS {
+		return s.sendStream(ctx, plan, entry, envName, in)
+	}
 	runCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	out := send.Do(runCtx, plan)
@@ -479,4 +493,108 @@ func unescapeURL(msg string) string {
 	msg = strings.ReplaceAll(msg, "%7B%7B", "{{")
 	msg = strings.ReplaceAll(msg, "%7D%7D", "}}")
 	return msg
+}
+
+// sendStream 把一条流式请求的**前若干条事件**交回给 AI。
+//
+// 三条约束：条数上限、时限、明确告知被截断。流没有自然终点，
+// 「等到结束」会把调用方挂死、也会把上下文撑爆。
+func (s *Service) sendStream(ctx context.Context, plan send.Plan, entry *explorer.Entry,
+	envName string, in SendArgs) (string, error) {
+	limit := in.StreamLimit
+	if limit <= 0 {
+		limit = defaultStreamLimit
+	}
+	timeout := defaultStreamTimeout
+	if in.StreamTimeoutMs > 0 {
+		timeout = time.Duration(in.StreamTimeoutMs) * time.Millisecond
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	// 收满 limit 条就主动取消：不必等 10 秒，AI 要的是「前几条长什么样」。
+	received := 0
+	sink := func(event send.StreamEvent) {
+		if event.Kind != "message" {
+			return
+		}
+		received++
+		if received >= limit {
+			cancel()
+		}
+	}
+
+	var stream send.Stream
+	if entry.Kind == explorer.KindWS {
+		stream = send.StreamWS(runCtx, plan, sink)
+	} else {
+		stream = send.StreamSSE(runCtx, plan, sink)
+	}
+	if stream.Err != "" && stream.MessageCount() == 0 {
+		if len(stream.Missing) > 0 {
+			return "", fmt.Errorf("发送失败：%s（未解析变量：%s —— 先用 list_envs 看有哪些环境，或用 set_env_var 设置）",
+				stream.Err, strings.Join(stream.Missing, ", "))
+		}
+		return "", fmt.Errorf("发送失败：%s", stream.Err)
+	}
+
+	return formatStreamReport(stream, entry, envName, limit, timeout), nil
+}
+
+// formatStreamReport 把流式结果写成给 AI 读的文本。
+// 抽成纯函数是为了能直接单测：不需要构造 Service 与 workspace。
+func formatStreamReport(stream send.Stream, entry *explorer.Entry, envName string,
+	limit int, timeout time.Duration) string {
+	var b strings.Builder
+	kind := "SSE"
+	if entry.Kind == explorer.KindWS {
+		kind = "WebSocket"
+	}
+	fmt.Fprintf(&b, "%s %s\n环境：%s\n类型：%s（流式）\n",
+		entry.Method, entry.URL, orDash(envName), kind)
+	if stream.Outcome.Status != 0 {
+		fmt.Fprintf(&b, "握手：%d %s · %s\n",
+			stream.Outcome.Status, stream.Outcome.Reason, stream.Outcome.ContentType)
+	}
+	truncated := stream.Stopped || stream.MessageCount() >= limit
+	fmt.Fprintf(&b, "收到：%d 条消息 · 首字节 %s · 共 %s\n",
+		stream.MessageCount(), fmtDur(stream.FirstByte()), fmtDur(stream.TotalDuration()))
+	if truncated {
+		fmt.Fprintf(&b, "已截断：只收了前 %d 条 / %s 内的数据（流还在继续）。要更多可调大 stream_limit 或 stream_timeout_ms。\n",
+			limit, timeout)
+	}
+	if stream.Dropped > 0 {
+		fmt.Fprintf(&b, "另有 %d 条超出本地缓冲上限被丢弃。\n", stream.Dropped)
+	}
+	b.WriteString("事件：\n")
+	shown := 0
+	for _, event := range stream.Events {
+		if event.Kind != "message" && event.Kind != "sent" {
+			continue
+		}
+		if shown >= limit {
+			break
+		}
+		shown++
+		name := event.Name
+		if name == "" {
+			name = "data"
+		}
+		fmt.Fprintf(&b, "  +%s  %s  %s\n", fmtDur(event.At), name, clip(event.Data, 500))
+	}
+	if shown == 0 {
+		b.WriteString("  （没有收到消息）\n")
+	}
+	if stream.Err != "" {
+		fmt.Fprintf(&b, "异常：%s\n", stream.Err)
+	}
+	return b.String()
+}
+
+// fmtDur 把时长写成「0.32s」；0 写成「—」。
+func fmtDur(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	return strconv.FormatFloat(d.Seconds(), 'f', 2, 64) + "s"
 }
