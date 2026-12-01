@@ -6,6 +6,7 @@ package view
 // 的函数更难读。渲染只读 m.streamLive（原子快照）与 m.stream（结束后结果）。
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,67 @@ func (m *Model) stopStream() {
 	if m.streamStop == nil {
 		return
 	}
+	// WebSocket 要先关连接再取消 ctx：只取消的话连接会挂到读循环自己超时。
+	m.closeWS()
 	m.streamStop()
 	m.streamStop = nil
+}
+
+// wsSendRow 是 WebSocket 连上后出现的「再发一条」输入行。
+//
+// 连上之前不显示：没有连接时输入框只是个摆设。位置在地址栏与响应区之间，
+// 与「发出去的消息」和「收到的消息」在同一条视线上。
+func (m *Model) wsSendRow(c ui.C, entry *explorer.Entry) {
+	if entry == nil || entry.Kind != explorer.KindWS || m.wsConn.Load() == nil {
+		return
+	}
+	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+		ui.TextField(c, &m.wsDraft, "消息", "连上后可以再发一条，回车或点右侧按钮").
+			Grow(1).MinWidth(0)
+		sendButton := ui.Button(c, "发送消息").Icon(IconSend).Small()
+		if ui.Shortcut(c, 0, "enter") || sendButton.Clicked() {
+			c.After(m.sendWSMessage)
+		}
+	})
+}
+
+// sendWSMessage 发一条文本消息，并把这条「发出去」也记进事件流。
+//
+// 本地记一条 sent 事件是必要的：否则界面上只有收到的，看不出自己发过什么，
+// 调试订阅/心跳类接口时没法对照。
+func (m *Model) sendWSMessage() {
+	conn := m.wsConn.Load()
+	text := m.wsDraft
+	if conn == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	if err := conn.Send(context.Background(), text); err != nil {
+		m.missing = "发送失败：" + err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	m.wsDraft = ""
+	m.missing = ""
+	// 追加到实时快照：读出来 append 再存回（原子指针换整片切片）。
+	events := []send.StreamEvent{}
+	if live := m.streamLive.Load(); live != nil {
+		events = append(events, (*live)...)
+	}
+	at := time.Duration(0)
+	if len(events) > 0 {
+		at = events[len(events)-1].At
+	}
+	events = append(events, send.StreamEvent{
+		Kind: "sent", Name: "text", Data: text, Size: len(text), At: at,
+	})
+	m.streamLive.Store(&events)
+	m.invalidator.Invalidate()
+}
+
+// closeWS 断掉持握中的连接（停止时、或换集合时调用）。
+func (m *Model) closeWS() {
+	if conn := m.wsConn.Load(); conn != nil {
+		_ = conn.Close()
+		m.wsConn.Store(nil)
+	}
 }

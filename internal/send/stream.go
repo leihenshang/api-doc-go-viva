@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -284,58 +286,92 @@ func handshakeOutcome(resp *http.Response, redirects int, sentURL string, elapse
 	return out
 }
 
-// StreamWS 连一个 WebSocket 并逐条收消息。
+// WSConn 是一条**可持握**的 WebSocket 连接。
 //
-// 复用 build：变量替换、认证头、代理、mTLS 都在里面；把 scheme 换成 ws/wss 即可。
-// 首版语义：连上后一直收，直到用户停止或对端关闭。连上后可以手动发消息（SendWS）。
-func StreamWS(ctx context.Context, plan Plan, sink func(StreamEvent)) Stream {
-	start := time.Now()
-	out := Stream{}
-	coll := newCollector(sink)
+// 为什么不是「连上就读到关闭」：双向接口要能在连上之后反复发消息（订阅、心跳、
+// 交互式对话），所以连接必须活得比一次调用长。拆成 Connect + ReadLoop：
+// 读循环可以跑在后台 goroutine，发送由界面在自己线程里调。
+type WSConn struct {
+	conn  *websocket.Conn
+	start time.Time
+	url   string
+	// writeMu 串行化写入：界面线程可能连着点几次发送，而 websocket 的写不是并发安全的。
+	writeMu sync.Mutex
+	closed  atomic.Bool
+}
 
+// ConnectWS 建好连接（不含读循环），握手信息一并返回。
+func ConnectWS(ctx context.Context, plan Plan) (*WSConn, Outcome, error) {
+	start := time.Now()
 	req, missing, err := build(ctx, plan)
 	if err != nil {
-		out.Err = err.Error()
-		out.Missing = missing
-		return out
+		return nil, Outcome{Missing: missing, Err: err.Error()}, err
 	}
-	out.Missing = missing
 	target, err := wsURL(req.URL)
 	if err != nil {
-		out.Err = err.Error()
-		return out
+		return nil, Outcome{Missing: missing, Err: err.Error()}, err
 	}
 	client, _, err := newClient(plan)
 	if err != nil {
-		out.Err = err.Error()
-		return out
+		return nil, Outcome{Missing: missing, Err: err.Error()}, err
 	}
 	conn, resp, err := websocket.Dial(ctx, target, &websocket.DialOptions{
 		HTTPClient: client,
 		HTTPHeader: wsHeader(req.Header),
 	})
 	if err != nil {
-		out.Err = "连接 WebSocket: " + err.Error()
+		out := Outcome{Missing: missing, Err: "连接 WebSocket: " + err.Error()}
 		if resp != nil {
-			out.Outcome = handshakeOutcome(resp, 0, target, time.Since(start))
+			out = handshakeOutcome(resp, 0, target, time.Since(start))
+			out.Missing = missing
 		}
-		coll.add(StreamEvent{Kind: "error", At: time.Since(start), Data: out.Err})
-		out.Events = coll.events
+		return nil, out, err
+	}
+	handshake := Outcome{}
+	if resp != nil {
+		handshake = handshakeOutcome(resp, 0, target, time.Since(start))
+	}
+	handshake.Missing = missing
+	return &WSConn{conn: conn, start: start, url: target}, handshake, nil
+}
+
+// URL 是真正连上的地址（变量已替换、协议已换）。
+func (w *WSConn) URL() string {
+	if w == nil {
+		return ""
+	}
+	return w.url
+}
+
+// Send 发一条文本消息。
+func (w *WSConn) Send(ctx context.Context, text string) error {
+	if w == nil || w.closed.Load() {
+		return fmt.Errorf("连接已关闭")
+	}
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return w.conn.Write(ctx, websocket.MessageText, []byte(text))
+}
+
+// ReadLoop 一直读到连接关闭或 ctx 取消，事件逐条交给 sink。
+//
+// 返回的 Stream 里 Outcome 是零值：握手信息在 ConnectWS 那次返回里已经给过了。
+func (w *WSConn) ReadLoop(ctx context.Context, sink func(StreamEvent)) Stream {
+	out := Stream{}
+	if w == nil {
+		out.Err = "连接未建立"
 		return out
 	}
-	defer func() { _ = conn.CloseNow() }()
-	if resp != nil {
-		out.Outcome = handshakeOutcome(resp, 0, target, time.Since(start))
-	}
-	coll.add(StreamEvent{Kind: "open", At: time.Since(start)})
+	coll := newCollector(sink)
+	coll.add(StreamEvent{Kind: "open", At: time.Since(w.start)})
 
 	for {
 		if ctx.Err() != nil {
 			out.Stopped = true
-			_ = conn.Close(websocket.StatusNormalClosure, "client stop")
+			_ = w.conn.Close(websocket.StatusNormalClosure, "client stop")
 			break
 		}
-		kind, payload, err := conn.Read(ctx)
+		kind, payload, err := w.conn.Read(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				out.Stopped = true
@@ -346,7 +382,7 @@ func StreamWS(ctx context.Context, plan Plan, sink func(StreamEvent)) Stream {
 				break
 			}
 			out.Err = err.Error()
-			coll.add(StreamEvent{Kind: "error", At: time.Since(start), Data: out.Err})
+			coll.add(StreamEvent{Kind: "error", At: time.Since(w.start), Data: out.Err})
 			break
 		}
 		label := "text"
@@ -354,15 +390,39 @@ func StreamWS(ctx context.Context, plan Plan, sink func(StreamEvent)) Stream {
 			label = "binary"
 		}
 		coll.add(StreamEvent{
-			Kind: "message", At: time.Since(start), Name: label,
+			Kind: "message", At: time.Since(w.start), Name: label,
 			Data: string(payload), Size: len(payload),
 		})
 	}
 
 	out.Events = coll.events
 	out.Dropped = coll.dropped
-	coll.add(StreamEvent{Kind: "close", At: time.Since(start), Code: 1000, Reason: closeReason(out)})
+	coll.add(StreamEvent{Kind: "close", At: time.Since(w.start), Code: 1000, Reason: closeReason(out)})
 	out.Events = coll.events
+	return out
+}
+
+// Close 主动关闭连接（幂等）。
+func (w *WSConn) Close() error {
+	if w == nil || w.closed.Swap(true) {
+		return nil
+	}
+	return w.conn.Close(websocket.StatusNormalClosure, "closed")
+}
+
+// StreamWS 是「连上→读到关闭」的一次性用法。
+//
+// 保留它是因为大多数场景（点一次看一条流）不需要持握连接；
+// 需要连上后反复发消息的走 ConnectWS + ReadLoop。
+func StreamWS(ctx context.Context, plan Plan, sink func(StreamEvent)) Stream {
+	conn, handshake, err := ConnectWS(ctx, plan)
+	if err != nil {
+		return Stream{Outcome: handshake, Missing: handshake.Missing, Err: handshake.Err}
+	}
+	defer func() { _ = conn.Close() }()
+	out := conn.ReadLoop(ctx, sink)
+	out.Outcome = handshake
+	out.Missing = handshake.Missing
 	return out
 }
 

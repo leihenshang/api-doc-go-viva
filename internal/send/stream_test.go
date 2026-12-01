@@ -311,3 +311,63 @@ func TestStreamWSConnectFailure(t *testing.T) {
 		t.Fatalf("连不上应报错：%+v", out.Events)
 	}
 }
+
+// 持握连接：连上后可以反复发消息，每发一条服务端回一条。
+func TestConnectWSAllowsSendingAfterConnect(t *testing.T) {
+	// 服务端：收一条回一条，收到 "bye" 关。
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		ctx := r.Context()
+		for {
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				close(done)
+				return
+			}
+			if string(data) == "bye" {
+				_ = conn.Close(websocket.StatusNormalClosure, "done")
+				close(done)
+				return
+			}
+			_ = conn.Write(ctx, websocket.MessageText, append([]byte("echo:"), data...))
+		}
+	}))
+	defer srv.Close()
+
+	plan := Plan{File: &collection.RequestFile{}, Timeout: 5 * time.Second}
+	plan.File.Info.Type = "websocket"
+	plan.File.HTTP.Method = "GET"
+	plan.File.HTTP.URL = srv.URL + "/ws"
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn, _, err := ConnectWS(ctx, plan)
+	if err != nil {
+		t.Fatalf("ConnectWS: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// 连上之后再发，能收到回显
+	events := make(chan StreamEvent, 8)
+	go func() { conn.ReadLoop(ctx, func(e StreamEvent) { events <- e }) }()
+
+	if err := conn.Send(context.Background(), "ping"); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			if event.Kind == "message" && strings.Contains(event.Data, "echo:ping") {
+				return // 成功
+			}
+		case <-deadline:
+			t.Fatal("2 秒内没收到回显")
+		}
+	}
+}

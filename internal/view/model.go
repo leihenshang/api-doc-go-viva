@@ -576,6 +576,11 @@ type Model struct {
 	stream    *send.Stream
 	streamTab int
 	streamGen int
+	// wsConn 是持握中的 WebSocket 连接：连上之后界面还能再发消息。
+	// 后台建连、界面线程发送，所以用原子指针。
+	wsConn atomic.Pointer[send.WSConn]
+	// wsDraft 是「发送消息」输入框的内容。
+	wsDraft string
 	// streamStop 取消正在跑的流；nil 表示没有在跑的流。
 	streamStop context.CancelFunc
 	streamBusy bool
@@ -1403,7 +1408,17 @@ func (m *Model) start(entry *explorer.Entry) {
 			// 按类型选协议：WebSocket 握手不同，不能走 SSE 那条。
 			var s send.Stream
 			if payload != nil && payload.Info.Type == explorer.KindWS {
-				s = send.StreamWS(streamCtx, plan, sink)
+				// 连上后把句柄留给界面，界面才能再发消息；读循环仍在后台跑。
+				conn, handshake, err := send.ConnectWS(streamCtx, plan)
+				if err != nil {
+					s = send.Stream{Outcome: handshake, Missing: handshake.Missing, Err: handshake.Err}
+				} else {
+					m.wsConn.Store(conn)
+					s = conn.ReadLoop(streamCtx, sink)
+					s.Outcome, s.Missing = handshake, handshake.Missing
+					_ = conn.Close()
+					m.wsConn.Store(nil)
+				}
 			} else {
 				s = send.StreamSSE(streamCtx, plan, sink)
 			}
