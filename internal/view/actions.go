@@ -1188,13 +1188,29 @@ func (m *Model) activateRoot(i int) {
 }
 
 // closeRoot 关掉第 i 个集合（至少留一个）；关的是活动的就切到邻位。
+// closeRoot 把第 i 个集合从应用里关掉。
+//
+// 只动内存里的列表与「打开过哪些」的记录，**不碰磁盘上的文件**。
+// 允许关到最后一个：关完回到「请选择集合」的空态（右侧会给出提示），
+// 而不是留一个关不掉的尾巴。
 func (m *Model) closeRoot(i int) {
-	if i < 0 || i >= len(m.roots) || len(m.roots) <= 1 {
+	if i < 0 || i >= len(m.roots) {
 		return
 	}
 	closingActive := m.active == i
 	m.roots = append(m.roots[:i], m.roots[i+1:]...)
 	m.persistRoots()
+	if len(m.roots) == 0 {
+		// 关空了：清干净，交给 !hasCollection() 那条分支去显示空态提示。
+		m.active = -1
+		m.col = nil
+		m.tabs = nil
+		m.curTab = 0
+		m.overview = true
+		m.clearTabState()
+		m.invalidator.Invalidate()
+		return
+	}
 	switch {
 	case closingActive:
 		if i >= len(m.roots) {

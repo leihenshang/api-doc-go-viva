@@ -641,10 +641,8 @@ func (m *Model) rootMenuItems(c ui.C, menu *ui.MenuItems, root int) {
 			})
 		}
 	}
-	closeItem := menu.Item("关闭集合")
-	if len(m.roots) <= 1 {
-		closeItem.Disabled(true)
-	}
+	// 最后一个也能关：关掉后回到「请选择集合」的空态。
+	closeItem := menu.Item("关闭集合").Icon(IconX).Destructive()
 	if closeItem.Clicked() {
 		c.After(func() { m.closeRoot(root) })
 	}

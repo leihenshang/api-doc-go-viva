@@ -166,8 +166,21 @@ func TestMultipleCollectionsKeepTheirOwnState(t *testing.T) {
 	if len(model.roots) != 1 || model.col.Dir != second {
 		t.Fatalf("关闭后应只剩第二个集合：%d %q", len(model.roots), model.col.Dir)
 	}
+	// 最后一个也能关：关完进入空态，右侧提示选择集合，文件不动。
 	model.closeRoot(0)
-	if len(model.roots) != 1 {
-		t.Fatal("最后一个集合不应被关闭")
+	pump(t, driver)
+	if len(model.roots) != 0 {
+		t.Fatalf("最后一个集合应可关闭，实际还剩 %d", len(model.roots))
+	}
+	if model.col != nil {
+		t.Fatal("关空后 m.col 应为 nil")
+	}
+	if !shows(driver, "尚未打开集合") {
+		t.Fatalf("关空后应提示选择集合：%v", painted(driver))
+	}
+	for _, dir := range []string{first, second} {
+		if _, err := os.Stat(filepath.Join(dir, "opencollection.yml")); err != nil {
+			t.Fatalf("关闭不该删文件（%s）：%v", dir, err)
+		}
 	}
 }
