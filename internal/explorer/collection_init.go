@@ -42,5 +42,16 @@ func InitCollection(dir, name string) error {
 	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
 		return fmt.Errorf("写入集合清单: %w", err)
 	}
+	// 顺手建一个默认环境。
+	//
+	// 不建的话新集合的环境目录是空的：界面上环境下拉没有任何选项，
+	// 却又提示「环境加载失败：先选择一个环境」—— 让用户去选一个不存在的东西。
+	// 建一个空环境至少让「选环境」这件事成立，也给了放变量的地方。
+	if err := CreateEnv(abs, defaultEnvName); err != nil {
+		return fmt.Errorf("创建默认环境: %w", err)
+	}
 	return nil
 }
+
+// defaultEnvName 是新建集合时附带的环境名。
+const defaultEnvName = "默认"

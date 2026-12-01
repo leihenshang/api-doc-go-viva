@@ -164,8 +164,9 @@ func TestStatusBarShowsCountsAndMCP(t *testing.T) {
 	if !shows(driver, "回收站") {
 		t.Fatalf("底栏左侧应显示只读信息：%v", painted(driver))
 	}
-	if !shows(driver, "2 个请求") || !shows(driver, "个环境") {
-		t.Fatalf("底栏计数不对：%v", painted(driver))
+	// 集合规模不在底栏了：它在集合详情的统计卡片里（切到请求标签时不该再杵在底栏）。
+	if shows(driver, "个请求 · ") {
+		t.Fatalf("底栏不该再显示集合规模：%v", painted(driver))
 	}
 	for _, label := range []string{"回收站", "MCP", "设置"} {
 		if !hasControl(driver, label) {

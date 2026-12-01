@@ -32,7 +32,8 @@ func (m *Model) statusBar(c ui.C) {
 		}
 		ui.Spacer(c)
 		m.statusActions(c)
-		ui.Text(c, m.statusCounts()).FontSize(fs(11)).Muted().Mono()
+		// 集合规模（请求 / 文档 / 环境）不再放底栏：它是「这个集合长什么样」的信息，
+		// 已经在集合详情的统计卡片里；底栏常驻会让它在切到某个请求时也一直杵着。
 	})
 }
 
