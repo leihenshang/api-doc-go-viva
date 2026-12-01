@@ -32,6 +32,9 @@ type Rule struct {
 	Status  int    `yaml:"status,omitempty" json:"status,omitempty"`
 	DelayMS int    `yaml:"delayMs,omitempty" json:"delayMs,omitempty"`
 	Body    string `yaml:"body,omitempty" json:"body,omitempty"`
+	// Stream 标记这条路由是事件流（sse 请求）。运行时算出来的，不落盘 ——
+	// 放进 Rule 而不是给 Build 加返回值，是为了不牵动那三处调用方。
+	Stream bool `yaml:"-" json:"-"`
 }
 
 // RuleKey 是规则在请求文件里的顶层键。
@@ -199,8 +202,27 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if text := strings.TrimSpace(rule.Body); text != "" {
 			body = rule.Body
 		}
-		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Mock", "api-doc-go")
+		if rule.Stream {
+			// 事件流：一帧一帧写并 flush，客户端才看得到「逐条到达」。
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.WriteHeader(status)
+			flush, _ := w.(http.Flusher)
+			for _, frame := range sseFrames(body) {
+				_, _ = w.Write([]byte(frame))
+				if flush != nil {
+					flush.Flush()
+				}
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 		return
@@ -240,7 +262,9 @@ func Build(dirs []string) ([]Route, map[string]string, map[string]Rule) {
 			continue // 读不动的集合跳过：桩服务不该因为一个坏目录起不来
 		}
 		for _, entry := range col.Entries {
-			if entry.Kind != explorer.KindHTTP || entry.Payload == nil {
+			// sse 也进表：它的响应是一串事件，Mock 能按帧回放。
+			// websocket 不行 —— 双向协议，单个 http handler 模拟不了。
+			if (entry.Kind != explorer.KindHTTP && entry.Kind != explorer.KindSSE) || entry.Payload == nil {
 				continue
 			}
 			path := PathOf(entry.Payload.HTTP.URL)
@@ -268,8 +292,11 @@ func Build(dirs []string) ([]Route, map[string]string, map[string]Rule) {
 			if rule.Status == 0 {
 				rule.Status = status
 			}
+			if entry.Kind == explorer.KindSSE {
+				rule.Stream = true
+			}
 			bodies[key] = body
-			if rule.Status != 0 || rule.DelayMS != 0 || rule.Body != "" {
+			if rule.Status != 0 || rule.DelayMS != 0 || rule.Body != "" || rule.Stream {
 				rules[key] = rule
 			}
 			routes = append(routes, Route{
@@ -370,4 +397,38 @@ func jsonValue(field collection.BodyField) string {
 		return `""`
 	}
 	return string(quoted)
+}
+
+// sseFrames 把一段正文拆成可逐条写出的事件帧。
+//
+// 两种来源：
+//   - 正文本身已经是 SSE 格式（含 `data:` 行）→ 按空行切帧原样回放；
+//   - 否则当成「一条消息的正文」包一层 data:。
+//
+// 后者是常见情形：用户存的响应示例通常只是 JSON 正文，不是带 data: 前缀的原始流。
+func sseFrames(body string) []string {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return []string{"data: \n\n"}
+	}
+	if strings.Contains(trimmed, "data:") || strings.Contains(trimmed, "event:") {
+		frames := make([]string, 0, 8)
+		for _, block := range strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n\n") {
+			if block = strings.TrimRight(block, "\n"); block == "" {
+				continue
+			}
+			frames = append(frames, block+"\n\n")
+		}
+		if len(frames) > 0 {
+			return frames
+		}
+	}
+	// 单条消息：多行正文按规范每行一个 data:
+	lines := strings.Split(trimmed, "\n")
+	var b strings.Builder
+	for _, line := range lines {
+		b.WriteString("data: " + line + "\n")
+	}
+	b.WriteString("\n")
+	return []string{b.String()}
 }

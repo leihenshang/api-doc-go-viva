@@ -347,3 +347,75 @@ http:
 		t.Fatalf("Allow = %q，应列出全部方法且有序（DELETE, GET）", got)
 	}
 }
+
+// SSE 请求也要进 Mock 路由表，并标成事件流。
+func TestBuildMarksSSEAsStream(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "opencollection.yml"),
+		[]byte("opencollection: 1.0.0\ninfo:\n  name: 流式集合\n"), 0o644); err != nil {
+		t.Fatalf("写清单: %v", err)
+	}
+	body := `info:
+  name: 流式对话
+  type: sse
+  seq: 1
+http:
+  method: POST
+  url: "{{host}}/v1/chat"
+  body:
+    type: none
+`
+	if err := os.WriteFile(filepath.Join(dir, "stream.yml"), []byte(body), 0o644); err != nil {
+		t.Fatalf("写请求: %v", err)
+	}
+
+	_, _, rules, streams := mockBuild(dir)
+	key := "POST /v1/chat"
+	if !streams[key] {
+		// 用 rules[key].Stream（我把它放进了 Rule），streams 是过渡期的兼容返回
+		if rule, ok := rules[key]; !ok || !rule.Stream {
+			t.Fatalf("sse 请求没被标成事件流：rules=%+v streams=%+v", rules, streams)
+		}
+	}
+}
+
+// sseFrames：已是 SSE 格式按空行切；普通正文包一层 data。
+func TestSSEFrames(t *testing.T) {
+	// 已是 SSE 格式：两帧
+	frames := sseFrames("event: message\ndata: {\"a\":1}\n\ndata: {\"b\":2}\n")
+	if len(frames) != 2 {
+		t.Fatalf("应切成 2 帧，实际 %d：%q", len(frames), frames)
+	}
+	if !strings.Contains(frames[0], "event: message") || !strings.Contains(frames[1], `{"b":2}`) {
+		t.Fatalf("切帧内容不对：%q", frames)
+	}
+
+	// 普通 JSON 正文：包成一条 data
+	frames = sseFrames(`{"ok":true}`)
+	if len(frames) != 1 || frames[0] != "data: {\"ok\":true}\n\n" {
+		t.Fatalf("普通正文应包成一条 data，实际 %q", frames)
+	}
+
+	// 多行正文：每行一个 data
+	frames = sseFrames("第一行\n第二行")
+	if len(frames) != 1 || !strings.Contains(frames[0], "data: 第一行\ndata: 第二行\n\n") {
+		t.Fatalf("多行正文应逐行加 data:，实际 %q", frames)
+	}
+
+	// 空正文：也有一条空 data，不能返回 0 帧
+	if frames = sseFrames("   "); len(frames) != 1 {
+		t.Fatalf("空正文也要有一帧，实际 %d", len(frames))
+	}
+}
+
+// mockBuild 包一层 Build，让用例读起来短一些。
+func mockBuild(dir string) ([]Route, map[string]string, map[string]Rule, map[string]bool) {
+	routes, bodies, rules := Build([]string{dir})
+	streams := map[string]bool{}
+	for key, rule := range rules {
+		if rule.Stream {
+			streams[key] = true
+		}
+	}
+	return routes, bodies, rules, streams
+}
