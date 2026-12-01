@@ -1396,15 +1396,19 @@ func (m *Model) start(entry *explorer.Entry) {
 			// sink 只做「攒够就推一次快照 + 重绘」，界面读的是原子指针，不加锁。
 			var buf []send.StreamEvent
 			lastPush := time.Now()
+			push := func() {
+				snap := append([]send.StreamEvent(nil), buf...)
+				m.streamLive.Store(&snap)
+				m.invalidator.Invalidate()
+				lastPush = time.Now()
+			}
 			sink := func(event send.StreamEvent) {
 				buf = append(buf, event)
-				// 第一条必须立刻推：低流量接口（连上只回一条 hello）如果也等 20 条或 100ms，
-				// 界面会一直停在「正在接收事件…」—— 实测就是这么发现的。
-				if len(buf) == 1 || len(buf)%20 == 0 || time.Since(lastPush) >= 100*time.Millisecond {
-					snap := append([]send.StreamEvent(nil), buf...)
-					m.streamLive.Store(&snap)
-					m.invalidator.Invalidate()
-					lastPush = time.Now()
+				// 前 3 条每条都推。原来只在「第 1 条 / 满 20 条 / 距上次 100ms」时推 ——
+				// 低流量接口（连上回一条 hello 就静默）的第 2 条会永远卡在 buf 里：
+				// 没有后续事件来触发那个 100ms 条件。实测就是这么发现的。
+				if len(buf) <= 3 || len(buf)%20 == 0 || time.Since(lastPush) >= 100*time.Millisecond {
+					push()
 				}
 			}
 			// 按类型选协议：WebSocket 握手不同，不能走 SSE 那条。
@@ -1419,6 +1423,10 @@ func (m *Model) start(entry *explorer.Entry) {
 					// 连接一就绪就重绘：界面要把「发送消息」那一行显示出来。
 					m.invalidator.Invalidate()
 					s = conn.ReadLoop(streamCtx, sink)
+					// 读循环结束时补推一次：最后几条可能落在节流窗口里没推出去。
+					if len(buf) > 0 {
+						push()
+					}
 					s.Outcome, s.Missing = handshake, handshake.Missing
 					_ = conn.Close()
 					m.wsConn.Store(nil)
