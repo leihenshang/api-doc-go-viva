@@ -199,3 +199,33 @@ func TestClearTabStateDropsSentEvents(t *testing.T) {
 		t.Fatalf("换请求后 wsSent 应清空，实际 %d 条", len(m.wsSent))
 	}
 }
+
+// 配对延迟：算「发出去到下一条收到」的间隔。
+func TestReplyDelay(t *testing.T) {
+	events := []send.StreamEvent{
+		{Kind: "open", At: 0},
+		{Kind: "sent", At: 100 * time.Millisecond, Data: "ping"},
+		{Kind: "message", At: 120 * time.Millisecond, Data: "echo: ping"},
+		{Kind: "sent", At: 200 * time.Millisecond, Data: "ping2"},
+		{Kind: "comment", At: 210 * time.Millisecond}, // 心跳：跳过继续找
+		{Kind: "message", At: 260 * time.Millisecond, Data: "echo: ping2"},
+		{Kind: "sent", At: 300 * time.Millisecond, Data: "no-reply"},
+		{Kind: "close", At: 400 * time.Millisecond},
+	}
+
+	if delay, ok := replyDelay(1, events); !ok || delay != 20*time.Millisecond {
+		t.Fatalf("第 1 条 sent 的延迟应为 20ms，实际 %v（ok=%v）", delay, ok)
+	}
+	if delay, ok := replyDelay(3, events); !ok || delay != 60*time.Millisecond {
+		t.Fatalf("跨心跳的延迟应为 60ms（跳过 comment），实际 %v（ok=%v）", delay, ok)
+	}
+	if _, ok := replyDelay(6, events); ok {
+		t.Fatal("后面只有 close 时不该给延迟")
+	}
+	if _, ok := replyDelay(2, events); ok {
+		t.Fatal("message 不是 sent，不该算延迟")
+	}
+	if _, ok := replyDelay(99, events); ok {
+		t.Fatal("越界不该 panic 也不该给值")
+	}
+}

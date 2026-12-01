@@ -109,8 +109,8 @@ func (m *Model) streamBody(c ui.C) {
 		return
 	}
 	ui.Column(c).FillWidth().Gap(px(2)).Children(func() {
-		for _, event := range events {
-			m.streamEventRow(c, event, theme)
+		for index, event := range events {
+			m.streamEventRow(c, event, index, events, theme)
 		}
 		// 丢弃提示：不静默截断，明确告诉用户「后面还有，只是没留」。
 		if dropped := m.streamDropped(); dropped > 0 {
@@ -124,7 +124,8 @@ func (m *Model) streamBody(c ui.C) {
 //
 // 时间戳固定宽度右对齐，事件列表才扫得动；内容单行 Ellipsis（全局 EllipsisTooltips
 // 已开，悬停能看全文）。
-func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, theme *base.Theme) {
+func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, index int,
+	events []send.StreamEvent, theme *base.Theme) {
 	tint := theme.MutedForeground
 	label := event.Name
 	switch event.Kind {
@@ -159,7 +160,40 @@ func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, theme *base.Theme
 		}
 		ui.Text(c, event.Data).FontSize(fs(11)).Mono().Color(tint).
 			Grow(1).MinWidth(0).Ellipsis()
+		// 配对延迟：这条发出去之后，隔多久收到了下一条。调试双向接口时
+		// 「发出去到回包」比两个绝对时间戳有用得多。
+		if event.Kind == "sent" {
+			if delay, ok := replyDelay(index, events); ok {
+				ui.Text(c, "+"+formatMillis(delay)).FontSize(fs(10)).Mono().
+					Muted().Shrink(0).Tooltip("发出到下一条收到的间隔")
+			}
+		}
 	})
+}
+
+// replyDelay 算「这一条发出后，隔多久收到下一条消息」。
+//
+// 只在紧邻的下一条是 message 时给值：中间夹着心跳 / 关闭事件时
+// 那个差值是「到心跳的间隔」，不是回包延迟，给出来会误导。
+func replyDelay(index int, events []send.StreamEvent) (time.Duration, bool) {
+	if index < 0 || index >= len(events) {
+		return 0, false
+	}
+	sent := events[index]
+	if sent.Kind != "sent" {
+		return 0, false
+	}
+	for i := index + 1; i < len(events); i++ {
+		switch events[i].Kind {
+		case "message":
+			return events[i].At - sent.At, true
+		case "comment", "open":
+			continue // 心跳/连接事件跳过，继续往后找
+		default:
+			return 0, false // 遇到关闭或错误：这次没有回包
+		}
+	}
+	return 0, false
 }
 
 // stopStream 让用户主动结束正在跑的流。

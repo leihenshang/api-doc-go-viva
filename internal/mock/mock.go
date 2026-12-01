@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/leihenshang/api-doc-go-share/collection"
 	"github.com/leihenshang/api-doc-go-viva/internal/explorer"
 	"gopkg.in/yaml.v3"
@@ -35,6 +36,8 @@ type Rule struct {
 	// Stream 标记这条路由是事件流（sse 请求）。运行时算出来的，不落盘 ——
 	// 放进 Rule 而不是给 Build 加返回值，是为了不牵动那三处调用方。
 	Stream bool `yaml:"-" json:"-"`
+	// WS 标记这条路由是 WebSocket。同样只在运行时用。
+	WS bool `yaml:"-" json:"-"`
 }
 
 // RuleKey 是规则在请求文件里的顶层键。
@@ -187,6 +190,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.bodies[key]
 	rule := s.rules[key]
 	s.mu.RUnlock()
+	// WebSocket 必须先升级再谈别的：它不会走下面的 JSON 响应路径。
+	if ok && rule.WS && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		s.serveWS(w, r, body, rule)
+		return
+	}
 	if ok {
 		if rule.DelayMS > 0 {
 			select {
@@ -264,7 +272,11 @@ func Build(dirs []string) ([]Route, map[string]string, map[string]Rule) {
 		for _, entry := range col.Entries {
 			// sse 也进表：它的响应是一串事件，Mock 能按帧回放。
 			// websocket 不行 —— 双向协议，单个 http handler 模拟不了。
-			if (entry.Kind != explorer.KindHTTP && entry.Kind != explorer.KindSSE) || entry.Payload == nil {
+			if entry.Payload == nil {
+				continue
+			}
+			if entry.Kind != explorer.KindHTTP && entry.Kind != explorer.KindSSE &&
+				entry.Kind != explorer.KindWS {
 				continue
 			}
 			path := PathOf(entry.Payload.HTTP.URL)
@@ -295,8 +307,11 @@ func Build(dirs []string) ([]Route, map[string]string, map[string]Rule) {
 			if entry.Kind == explorer.KindSSE {
 				rule.Stream = true
 			}
+			if entry.Kind == explorer.KindWS {
+				rule.WS = true
+			}
 			bodies[key] = body
-			if rule.Status != 0 || rule.DelayMS != 0 || rule.Body != "" || rule.Stream {
+			if rule.Status != 0 || rule.DelayMS != 0 || rule.Body != "" || rule.Stream || rule.WS {
 				rules[key] = rule
 			}
 			routes = append(routes, Route{
@@ -431,4 +446,46 @@ func sseFrames(body string) []string {
 	}
 	b.WriteString("\n")
 	return []string{b.String()}
+}
+
+// serveWS 把一条 WebSocket 请求接成「先打个招呼，再原样回显」。
+//
+// 为什么不按字段表合成：WebSocket 是双向的，请求体只是握手，真正的交互发生在
+// 连接建立之后。回显最贴近用户想验证的东西（连接通不通、消息能不能往返）。
+func (s *Server) serveWS(w http.ResponseWriter, r *http.Request, hello string, rule Rule) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Printf("mock ws 升级失败：%v", err)
+		}
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	ctx := r.Context()
+
+	if rule.DelayMS > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(rule.DelayMS) * time.Millisecond):
+		}
+	}
+	// 握手后先发一条：让客户端一眼看出「连上了」。
+	greeting := strings.TrimSpace(hello)
+	if greeting == "" {
+		greeting = `{"mock":true,"message":"已连接（Mock 回显）"}`
+	}
+	_ = conn.Write(ctx, websocket.MessageText, []byte(greeting))
+
+	for {
+		kind, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		if kind == websocket.MessageBinary {
+			_ = conn.Write(ctx, websocket.MessageBinary, data)
+			continue
+		}
+		_ = conn.Write(ctx, websocket.MessageText, append([]byte("echo: "), data...))
+	}
 }

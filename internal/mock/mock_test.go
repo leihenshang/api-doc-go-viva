@@ -1,9 +1,12 @@
 package mock
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/coder/websocket"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -418,4 +421,61 @@ func mockBuild(dir string) ([]Route, map[string]string, map[string]Rule, map[str
 		}
 	}
 	return routes, bodies, rules, streams
+}
+
+// Mock 要能接 WebSocket：连上先给一条招呼，之后原样回显。
+func TestMockServesWebSocket(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "opencollection.yml"),
+		[]byte("opencollection: 1.0.0\ninfo:\n  name: WS 集合\n"), 0o644); err != nil {
+		t.Fatalf("写清单: %v", err)
+	}
+	body := `info:
+  name: 回显
+  type: websocket
+  seq: 1
+http:
+  method: GET
+  url: "{{host}}/ws"
+  body:
+    type: none
+`
+	if err := os.WriteFile(filepath.Join(dir, "echo.yml"), []byte(body), 0o644); err != nil {
+		t.Fatalf("写请求: %v", err)
+	}
+
+	routes, _, rules, _ := mockBuild(dir)
+	server := &Server{routes: routes, bodies: map[string]string{"GET /ws": `{"hi":"mock"}`}, rules: rules}
+	httpSrv := httptest.NewServer(http.HandlerFunc(server.serve))
+	defer httpSrv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	target := "ws" + strings.TrimPrefix(httpSrv.URL, "http") + "/ws"
+	conn, _, err := websocket.Dial(ctx, target, nil)
+	if err != nil {
+		t.Fatalf("连接失败：%v", err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+
+	// 第一条：握手招呼
+	_, greeting, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("没收到招呼：%v", err)
+	}
+	if !strings.Contains(string(greeting), "mock") {
+		t.Fatalf("招呼内容不对：%q", greeting)
+	}
+
+	// 发一条，应原样回显
+	if err := conn.Write(ctx, websocket.MessageText, []byte("ping")); err != nil {
+		t.Fatalf("发送失败：%v", err)
+	}
+	_, reply, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("没收到回显：%v", err)
+	}
+	if string(reply) != "echo: ping" {
+		t.Fatalf("回显不对：%q", reply)
+	}
 }
