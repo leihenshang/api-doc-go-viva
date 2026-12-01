@@ -149,6 +149,9 @@ func (m *Model) streamEventRow(c ui.C, event send.StreamEvent, index int,
 	case "error":
 		tint = theme.Danger
 		label = "错误"
+	case "reconnect":
+		tint = theme.Warning
+		label = "重连"
 	}
 	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).PadY(px(1)).Children(func() {
 		ui.Text(c, formatMillis(event.At)).FontSize(fs(10)).Mono().Muted().
@@ -261,5 +264,25 @@ func (m *Model) closeWS() {
 	if conn := m.wsConn.Load(); conn != nil {
 		_ = conn.Close()
 		m.wsConn.Store(nil)
+	}
+}
+
+// WebSocket 断线重连的上限与退避基数。
+const (
+	maxWSReconnect  = 3
+	wsReconnectBase = 500 * time.Millisecond
+)
+
+// waitBackoff 等一段退避时间；ctx 结束（用户停止）时返回 false。
+//
+// 指数退避（0.5s / 1s / 2s）而不是固定间隔：服务端一时起不来时，
+// 固定 0.5s 会连着砸三次很快就用完重试次数。
+func waitBackoff(ctx context.Context, attempt int) bool {
+	wait := wsReconnectBase << attempt
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
 	}
 }

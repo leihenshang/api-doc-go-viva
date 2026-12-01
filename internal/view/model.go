@@ -1418,11 +1418,23 @@ func (m *Model) start(entry *explorer.Entry) {
 			// 按类型选协议：WebSocket 握手不同，不能走 SSE 那条。
 			var s send.Stream
 			if payload != nil && payload.Info.Type == explorer.KindWS {
-				// 连上后把句柄留给界面，界面才能再发消息；读循环仍在后台跑。
-				conn, handshake, err := send.ConnectWS(streamCtx, plan)
-				if err != nil {
-					s = send.Stream{Outcome: handshake, Missing: handshake.Missing, Err: handshake.Err}
-				} else {
+				// 断线重连：服务端主动断开时自动重连（最多 maxWSReconnect 次，指数退避）。
+				// 用户点「停止」不算断线，不重连。
+				for attempt := 0; ; attempt++ {
+					conn, handshake, err := send.ConnectWS(streamCtx, plan)
+					if err != nil {
+						s = send.Stream{Outcome: handshake, Missing: handshake.Missing, Err: handshake.Err}
+						if attempt >= maxWSReconnect || streamCtx.Err() != nil {
+							break
+						}
+						sink(send.StreamEvent{Kind: "reconnect", At: 0,
+							Data: "第 " + strconv.Itoa(attempt+1) + " 次重连：" + handshake.Err})
+						push()
+						if !waitBackoff(streamCtx, attempt) {
+							break
+						}
+						continue
+					}
 					m.wsConn.Store(conn)
 					// 连接一就绪就重绘：界面要把「发送消息」那一行显示出来。
 					m.invalidator.Invalidate()
@@ -1434,6 +1446,17 @@ func (m *Model) start(entry *explorer.Entry) {
 					s.Outcome, s.Missing = handshake, handshake.Missing
 					_ = conn.Close()
 					m.wsConn.Store(nil)
+					// 用户停止 / ctx 结束 / 用完重试次数：到此为止。
+					if s.Stopped || streamCtx.Err() != nil || attempt >= maxWSReconnect {
+						break
+					}
+					sink(send.StreamEvent{Kind: "reconnect", At: 0,
+						Data: "连接断开，第 " + strconv.Itoa(attempt+1) + " 次重连"})
+					push()
+					if !waitBackoff(streamCtx, attempt) {
+						s.Stopped = true
+						break
+					}
 				}
 			} else {
 				s = send.StreamSSE(streamCtx, plan, sink)

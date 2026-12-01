@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -227,5 +228,29 @@ func TestReplyDelay(t *testing.T) {
 	}
 	if _, ok := replyDelay(99, events); ok {
 		t.Fatal("越界不该 panic 也不该给值")
+	}
+}
+
+// 退避：ctx 取消要立刻返回 false（用户点了停止就别再等了）。
+func TestWaitBackoffStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if waitBackoff(ctx, 2) {
+		t.Fatal("ctx 已取消时应返回 false")
+	}
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("取消后不该还在等退避，实际等了 %v", elapsed)
+	}
+}
+
+// 正常退避：第 0 次是 500ms 量级。
+func TestWaitBackoffWaits(t *testing.T) {
+	start := time.Now()
+	if !waitBackoff(context.Background(), 0) {
+		t.Fatal("正常情况应返回 true")
+	}
+	if elapsed := time.Since(start); elapsed < 400*time.Millisecond {
+		t.Fatalf("第 0 次退避应约 500ms，实际 %v", elapsed)
 	}
 }
