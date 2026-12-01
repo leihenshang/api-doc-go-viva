@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/leihenshang/api-doc-go-share/collection"
@@ -157,6 +158,8 @@ type sendResult struct {
 	// 断言与脚本结果随结果一起回来：在后台线程算，界面线程只搬运。
 	asserts   []script.AssertResult
 	scriptErr string
+	// stream 非空表示这是一条流式请求（SSE / WebSocket），Outcome 只含握手信息。
+	stream *send.Stream
 }
 
 // requestTables 是「当前选中请求」派生出来的表格与文案，选中项变化时重建一次。
@@ -401,6 +404,7 @@ type workspaceUI struct {
 	// Mock 弹窗：开关与监听地址。
 	mockOpen     bool
 	mockAddrText string
+
 	// ---- 全局变量（底栏入口 + 编辑弹窗） ----
 	gvOpen bool
 	gvRows []gvRow
@@ -564,6 +568,18 @@ type workspaceUI struct {
 
 // Model 一次运行的界面状态。
 type Model struct {
+	// ---- 流式请求（SSE / WebSocket） ----
+	// streamLive 是给界面读的实时快照：后台 sink 用原子替换整片切片，
+	// 界面只读，不加锁也不会撕裂。
+	streamLive atomic.Pointer[[]send.StreamEvent]
+	// stream 是流结束后的完整结果（含 Outcome / Stopped / Dropped）。
+	stream    *send.Stream
+	streamTab int
+	streamGen int
+	// streamStop 取消正在跑的流；nil 表示没有在跑的流。
+	streamStop context.CancelFunc
+	streamBusy bool
+
 	// 地址栏补全：候选来自环境变量名与集合里已有的 URL（都不含历史，历史在 examples 里）。
 	urlPopoverOpen bool
 	urlCandidates  []string
@@ -1345,6 +1361,19 @@ func (m *Model) start(entry *explorer.Entry) {
 	})
 	preVars := m.scriptVars()
 	asserts := m.scriptAsserts()
+	// 流式请求要能在界面上「停止」，所以取消句柄在主线程建好再交给后台。
+	streamMode := false
+	if payload != nil && payload.Info.Type != "" {
+		streamMode = payload.Info.Type == explorer.KindSSE || payload.Info.Type == explorer.KindWS
+	}
+	streamCtx, streamCancel := context.WithCancel(context.Background())
+	if streamMode {
+		m.streamStop = streamCancel
+		m.streamBusy = true
+		m.stream = nil
+		m.streamLive.Store(nil)
+		m.streamTab, m.streamGen = tabID, gen
+	}
 	go func() {
 		// 前置：vars 赋值 + pre-request 脚本（脚本写入的变量覆盖环境同名值）。
 		pre := session.RunPreRequest(preVars)
@@ -1356,8 +1385,30 @@ func (m *Model) start(entry *explorer.Entry) {
 				session.SetVar(name, resolved)
 			}
 		}
-		out := send.Do(context.Background(), plan)
-		result := sendResult{tab: tabID, gen: gen, out: out}
+		var out send.Outcome
+		var stream *send.Stream
+		if streamMode {
+			// sink 只做「攒够就推一次快照 + 重绘」，界面读的是原子指针，不加锁。
+			var buf []send.StreamEvent
+			lastPush := time.Now()
+			sink := func(event send.StreamEvent) {
+				buf = append(buf, event)
+				if len(buf)%20 == 0 || time.Since(lastPush) >= 100*time.Millisecond {
+					snap := append([]send.StreamEvent(nil), buf...)
+					m.streamLive.Store(&snap)
+					m.invalidator.Invalidate()
+					lastPush = time.Now()
+				}
+			}
+			s := send.StreamSSE(streamCtx, plan, sink)
+			out, stream = s.Outcome, &s
+			snap := append([]send.StreamEvent(nil), s.Events...)
+			m.streamLive.Store(&snap)
+			streamCancel()
+		} else {
+			out = send.Do(context.Background(), plan)
+		}
+		result := sendResult{tab: tabID, gen: gen, out: out, stream: stream}
 		if out.Err == "" {
 			post := session.RunPostResponse(&script.Response{
 				Status:       out.Status,
@@ -1421,6 +1472,8 @@ func (m *Model) resetResponse() {
 	m.bodyText, m.missing, m.failText, m.statusOK = "", "", "", false
 	m.assertOut, m.scriptErr = nil, ""
 	m.copyNote = ""
+	m.stream = nil
+	m.streamLive.Store(nil)
 }
 
 // collect 是 OnWake：在重绘前把后台结果搬成界面文案（这里算一次，绘制期只读）。
@@ -1457,6 +1510,11 @@ func (m *Model) collect() {
 // fillResponse 把一次发送结果翻成状态行与正文文案。
 // 同时留一份 live：切到示例再切回来时用它还原（示例不覆盖真实响应）。
 func (m *Model) fillResponse(result sendResult) {
+	if result.stream != nil {
+		m.stream = result.stream
+		m.streamBusy = false
+		m.streamStop = nil
+	}
 	m.live = result.out
 	m.liveAsserts, m.liveScriptErr = result.asserts, result.scriptErr
 	m.exSel = ""
