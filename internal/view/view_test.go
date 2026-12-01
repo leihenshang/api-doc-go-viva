@@ -131,7 +131,7 @@ func TestReqDocsPreviewThenEdit(t *testing.T) {
 		t.Fatalf("编辑态应出现正文输入框：%v", painted(driver))
 	}
 
-	click(t, driver, "预览")
+	click(t, driver, "只看预览")
 	pump(t, driver)
 	if model.docsEditing {
 		t.Fatal("点「预览」应回到预览态")

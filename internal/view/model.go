@@ -644,6 +644,8 @@ type Model struct {
 	split  ui.SplitterState
 	rsplit ui.SplitterState
 	hsplit ui.SplitterState
+	// docSplit 是文档编辑态的左右分栏位置（左源码 / 右预览）。
+	docSplit ui.SplitterState
 	// tree 是集合树：行由 rebuildTree 摊平，展开状态、过滤词、集合根本身变化时重建。
 	tree      ui.TreeState
 	rows      []treeRow
@@ -874,6 +876,7 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 	m.split.Pos = px(260)
 	m.rsplit.Pos = px(260)
 	m.hsplit.Pos = px(460)
+	m.docSplit.Pos = px(420)
 	m.overview = true
 	m.menuRoot = -1
 	m.expanded = map[string]bool{}

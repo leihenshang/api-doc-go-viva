@@ -562,17 +562,32 @@ func (m *Model) docsTab(c ui.C) {
 			m.markEdited()
 		}
 	})
-	ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
-		ui.Text(c, "详细说明（Markdown）").FontSize(fs(11)).Muted()
-		ui.Spacer(c)
-		if ui.Button(c, "预览").Ghost().Small().Tooltip("完成编辑，回到预览").Clicked() {
-			c.After(func() { m.docsEditing = false })
-		}
+	// 左写右看：分隔条可拖。宽度按标签记（m.docSplit），换请求不会跳回默认值。
+	ui.Row(c).FillWidth().Grow(1).Children(func() {
+		ui.Column(c).Width(m.docSplit.Pos).MinWidth(0).FillHeight().Gap(px(6)).Children(func() {
+			ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
+				ui.Text(c, "详细说明（Markdown）").FontSize(fs(11)).Muted()
+				ui.Spacer(c)
+				if ui.Button(c, "只看预览").Ghost().Small().Tooltip("完成编辑，回到预览").Clicked() {
+					c.After(func() { m.docsEditing = false })
+				}
+			})
+			if ui.TextArea(c, &m.req.docs, "详细说明", "支持标题、列表、表格与代码块").
+				FillWidth().Grow(1).Changed() {
+				m.markEdited()
+			}
+		})
+		m.splitHandle(c, &m.docSplit, px(240), px(240))
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Pad(px(6)).Children(func() {
+			ui.Text(c, "预览").FontSize(fs(11)).Muted()
+			if strings.TrimSpace(m.req.docs) == "" {
+				ui.Text(c, "左边写的内容会实时出现在这里").FontSize(fs(12)).Muted()
+				return
+			}
+			// 预览按可用宽度缓存：拖动分隔条时宽度变了要重排，缓存键里带宽度。
+			m.previewBlock(c, m.req.docs, m.tables.docsKey, docBase(m.req.file), m.docSplit.Pos)
+		})
 	})
-	if ui.TextArea(c, &m.req.docs, "详细说明", "支持标题、列表、表格与代码块").
-		FillWidth().Height(px(320)).Changed() {
-		m.markEdited()
-	}
 }
 
 // docsPreview 是文档分段的只读视图：整块可点进编辑态，右上角另有「编辑」按钮。
