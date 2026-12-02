@@ -179,6 +179,11 @@ func Dir() (string, error) {
 	return filepath.Join(base, "api-doc-viva"), nil
 }
 
+// goos 是当前平台，单独抽成变量只为让测试能覆盖三端分支：runtime.GOOS 是编译期
+// 常量，在 Linux 上跑测试永远走 default，Windows / macOS 的路径推导就进不了门禁。
+// 生产代码只读它，不写它。
+var goos = runtime.GOOS
+
 // DataDir 返回**数据**目录（放用户数据，不是偏好），缺省按平台约定：
 //
 //	Linux   $XDG_DATA_HOME/api-doc-viva，缺省 ~/.local/share/api-doc-viva
@@ -193,7 +198,7 @@ func DataDir() (string, error) {
 	if base := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); base != "" {
 		return filepath.Join(base, "api-doc-viva"), nil
 	}
-	switch runtime.GOOS {
+	switch goos {
 	case "windows":
 		if base := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); base != "" {
 			return filepath.Join(base, "api-doc-viva"), nil
