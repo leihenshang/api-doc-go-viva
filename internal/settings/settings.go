@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -65,6 +66,9 @@ type Settings struct {
 	// CollapsedFolders 记住被收起的分组，键是树的 dir:根|子目录。
 	// 只存「例外」：没记录的按默认展开，所以新建分组不会被旧记录意外收起。
 	CollapsedFolders map[string]bool `json:"collapsedFolders,omitempty"`
+	// CollectionRoot 是新建集合的默认父目录；空 = 用平台默认（见 DataDir）。
+	// 只影响「新建」，不影响「打开」：已有集合仍在原处，改这里不会搬移它们。
+	CollectionRoot string `json:"collectionRoot,omitempty"`
 	// LastCollection 是上次打开的集合目录（启动时没给 -collection 就用它）。
 	LastCollection string `json:"lastCollection,omitempty"`
 	// LastCollections 是上次同时打开的全部集合根（按打开顺序）；启动时逐个恢复。
@@ -175,6 +179,45 @@ func Dir() (string, error) {
 	return filepath.Join(base, "api-doc-viva"), nil
 }
 
+// DataDir 返回**数据**目录（放用户数据，不是偏好），缺省按平台约定：
+//
+//	Linux   $XDG_DATA_HOME/api-doc-viva，缺省 ~/.local/share/api-doc-viva
+//	Windows %LOCALAPPDATA%\api-doc-viva（不用 os.UserConfigDir：那给的是 Roaming，
+//	        域账户会把上百 MB 的集合同步到服务器）
+//	macOS   ~/Library/Application Support/api-doc-viva
+//
+// 与 Dir() 的区别：Dir() 放配置（settings/cookies/history/drafts），这里是集合。
+// XDG_DATA_HOME 在所有平台都优先尊重——既是 Flatpak 的沙箱重定向口子，也让单测能用
+// t.Setenv 把默认根指到临时目录，不必再造一个私有环境变量。
+func DataDir() (string, error) {
+	if base := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); base != "" {
+		return filepath.Join(base, "api-doc-viva"), nil
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if base := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); base != "" {
+			return filepath.Join(base, "api-doc-viva"), nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("找不到用户目录: %w", err)
+		}
+		return filepath.Join(home, "AppData", "Local", "api-doc-viva"), nil
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("找不到用户目录: %w", err)
+		}
+		return filepath.Join(home, "Library", "Application Support", "api-doc-viva"), nil
+	default:
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("找不到用户目录: %w", err)
+		}
+		return filepath.Join(home, ".local", "share", "api-doc-viva"), nil
+	}
+}
+
 // Load 读偏好；文件不存在或坏了都退回默认值（偏好不该挡住启动）。
 func Load() Settings {
 	dir, err := Dir()
@@ -207,6 +250,8 @@ func Load() Settings {
 	if strings.TrimSpace(out.MockAddr) == "" {
 		out.MockAddr = DefaultMockAddr
 	}
+	// 路径两端的空白一定是手滑（设置里粘贴来的），落盘前统一裁掉；空串仍表示"用平台默认"。
+	out.CollectionRoot = strings.TrimSpace(out.CollectionRoot)
 	return out
 }
 

@@ -49,6 +49,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.mcpDialog(c)
 	m.mcpConsentDialog(c)
 	m.unsavedDialog(c)
+	m.newCollectionDialog(c)
 	m.envDialog(c)
 	m.newEnvDialog(c)
 	m.openCollectionDialogs(c)
@@ -171,6 +172,76 @@ func (m *Model) historyClearDialog(c ui.C) {
 	})
 }
 
+// newCollectionDialog 是「新建集合」：只填名字，位置由「默认集合位置」决定。
+//
+// 不选目录是刻意的：绝大部分用户只想"马上有个地方开始记接口"，系统目录框会多一步
+// 且容易选错地方。想自己挑目录的人走「打开集合」（完全保留）。
+func (m *Model) newCollectionDialog(c ui.C) {
+	if !m.ui.newColOpen {
+		return
+	}
+	root := "（无法确定默认位置，请用「打开集合」）"
+	if dir, err := m.newCollectionRoot(); err == nil {
+		root = dir
+	}
+	ui.Modal(c, &m.ui.newColOpen, "新建集合", ui.ModalSpec{}, func() {
+		ui.Column(c).FillWidth().Gap(px(10)).Children(func() {
+			ui.Text(c, "建一个空集合，名字可以用中文。").FontSize(fs(11)).Muted()
+			field := ui.TextField(c, &m.ui.newColName, "集合名称", "例如：登录接口").FillWidth()
+			if !m.ui.newColAuto {
+				// 只在这一帧要焦点：AutoFocus 每帧声明会把焦点按住不放，点别处也走不掉。
+				field = field.AutoFocus()
+				m.ui.newColAuto = true
+			}
+			// 长路径必须截断 + 悬停给全文（界面规范硬要求）。
+			ui.Text(c, "位置："+root).FontSize(fs(11)).Muted().Ellipsis().
+				Hit(ui.ID(c), "新集合位置").Tooltip(root)
+			if m.ui.newColErr != "" {
+				ui.Text(c, m.ui.newColErr).FontSize(fs(11)).Color(c.Theme().Danger)
+			}
+		})
+	}, func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
+			if ui.Button(c, "取消").Clicked() {
+				m.ui.newColOpen = false
+			}
+			if ui.Button(c, "创建").Clicked() {
+				c.After(m.createAndOpenCollection)
+			}
+		})
+	})
+}
+
+// settingsStorage 是「集合存储」分区：展示 / 更改默认集合位置。
+//
+// 只影响之后新建的集合——已有集合、最近打开、环境记忆都按绝对路径做键，改这里不会
+// 让它们"搬家"，所以文案里要写清这句，这是用户最容易误解的地方。
+func (m *Model) settingsStorage(c ui.C) {
+	root, err := m.newCollectionRoot()
+	if err != nil {
+		root = "（无法确定，请用「打开集合」）"
+	}
+	ui.Text(c, "新建集合的位置").FontSize(fs(12.5)).Bold()
+	ui.Wrap(c, "新集合建在这里。只影响之后新建的集合；已经打开的集合位置不变。").
+		FontSize(fs(11)).Muted()
+	ui.Text(c, root).FontSize(fs(11)).Mono().FillWidth().Ellipsis().
+		Hit(ui.ID(c), "默认集合位置").Tooltip(root)
+	ui.Row(c).Gap(px(8)).Items(ui.Center).Children(func() {
+		if ui.Button(c, "更改…").Outline().Small().Clicked() {
+			c.After(m.chooseCollectionRoot)
+		}
+		if ui.Button(c, "恢复默认").Ghost().Small().Clicked() {
+			c.After(m.resetCollectionRoot)
+		}
+		if ui.Button(c, "打开目录").Icon(IconFolderOpen).Ghost().Small().Clicked() {
+			c.After(m.revealCollectionRoot)
+		}
+	})
+	if m.ui.storageErr != "" {
+		ui.Text(c, m.ui.storageErr).FontSize(fs(11)).Color(c.Theme().Danger)
+	}
+}
+
 // unsavedDialog 是关闭「有未保存改动」的标签前的确认。
 //
 // 三个选择：保存并关闭（保存失败就留在原标签）、不保存直接关、取消。
@@ -284,6 +355,8 @@ func (m *Model) settingsDialog(c ui.C) {
 					case 1:
 						m.settingsNetwork(c)
 					case 2:
+						m.settingsStorage(c)
+					case 3:
 						m.settingsAbout(c)
 					case 4:
 						m.settingsSync(c)
@@ -311,7 +384,7 @@ func (m *Model) settingsDialog(c ui.C) {
 }
 
 // settingsSections 是设置左侧的分区顺序（只列软件设置本身）。
-var settingsSections = []string{"外观", "网络与安全", "关于"}
+var settingsSections = []string{"外观", "网络与安全", "集合存储", "关于"}
 
 // formLabelWidth 是设置表单里标签列的宽度：各分区共用，右侧控件才对得齐。
 // 行标题后面不再挂提示图标（说明与标题重复的一律删掉），所以比带 ⓘ 时窄：

@@ -87,21 +87,32 @@ func (m *Model) hasCollection() bool {
 	return m.col != nil && m.col.Dir != ""
 }
 
-// welcomePage 是还没打开集合时的首屏：一个说明 + 打开集合 / 打开上次集合。
+// welcomePage 是还没打开集合时的首屏：新建 / 打开 / 打开上次。
+//
+// 「新建集合」放主按钮：「打开」要求用户先自己准备一个目录，新建才是大多数人
+// 第一次打开这个应用时想做的事。位置说明常驻一行小字（不弹一次性引导）——
+// 数据在哪应该随时可查，而不是弹一次就没了。
 func (m *Model) welcomePage(c ui.C) {
 	ui.Column(c).Fill().Items(ui.Center).Justify(ui.Center).Gap(px(12)).Children(func() {
 		ui.Text(c, "尚未打开集合").FontSize(fs(20)).Bold()
-		ui.Text(c, "选择一个含 opencollection.yml 的目录，或在命令行用 -collection 指定。").FontSize(fs(12)).Muted()
+		ui.Text(c, "新建一个集合开始，或打开已有集合。").FontSize(fs(12)).Muted()
 		ui.Row(c).Gap(px(8)).Items(ui.Center).Children(func() {
-			if ui.Button(c, "打开集合").Icon(IconFolderOpen).Clicked() {
+			if ui.Button(c, "新建集合").Icon(IconPlus).Clicked() {
+				c.After(m.beginNewCollection)
+			}
+			if ui.Button(c, "打开集合").Icon(IconFolderOpen).Secondary().Clicked() {
 				c.After(m.chooseCollection)
 			}
 			if m.settings.LastCollection != "" {
-				if ui.Button(c, "打开上次的集合").Secondary().Clicked() {
+				if ui.Button(c, "打开上次的集合").Ghost().Clicked() {
 					c.After(func() { m.openCollection(m.settings.LastCollection) })
 				}
 			}
 		})
+		if root, err := m.newCollectionRoot(); err == nil {
+			ui.Text(c, "新集合将保存在 "+root).FontSize(fs(11)).Muted().Ellipsis().
+				Hit(ui.ID(c), "首屏默认集合位置").Tooltip(root)
+		}
 	})
 }
 
@@ -271,6 +282,9 @@ func (m *Model) collectionPicker(c ui.C) {
 			c.After(m.clearRecentCollections)
 		}
 		menu.Separator()
+		if menu.Item("新建集合…").Icon(IconPlus).Clicked() {
+			c.After(m.beginNewCollection)
+		}
 		if menu.Item("打开集合…").Icon(IconFolderOpen).Clicked() {
 			c.After(m.chooseCollection)
 		}

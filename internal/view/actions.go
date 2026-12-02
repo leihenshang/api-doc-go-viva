@@ -964,6 +964,107 @@ func (m *Model) openPathInput() {
 	m.openCollection(m.ui.pathText)
 }
 
+// newCollectionRoot 是新建集合的父目录：设置里显式指定过就用它，否则用平台数据目录。
+//
+// 只影响「新建」——「打开集合」从不经过这里，所以改这项不会让已有集合"搬家"。
+func (m *Model) newCollectionRoot() (string, error) {
+	if dir := strings.TrimSpace(m.settings.CollectionRoot); dir != "" {
+		return dir, nil
+	}
+	base, err := settings.DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "collections"), nil
+}
+
+// beginNewCollection 打开「新建集合」弹窗：名字留空，位置用默认根（设置里可改）。
+func (m *Model) beginNewCollection() {
+	m.ui.newColOpen = true
+	m.ui.newColName = ""
+	m.ui.newColErr = ""
+	m.ui.newColAuto = false
+	m.invalidator.Invalidate()
+}
+
+// createAndOpenCollection 按弹窗里的名字建集合并打开。
+//
+// 磁盘副作用全在 explorer.CreateCollection 里（建根、避让、写清单、失败回滚），
+// 这里只负责取根目录、把错误留在弹窗里、成功后走既有的 openCollection 链路。
+func (m *Model) createAndOpenCollection() {
+	name := strings.TrimSpace(m.ui.newColName)
+	if name == "" {
+		m.ui.newColErr = "给集合起一个名字"
+		m.invalidator.Invalidate()
+		return
+	}
+	root, err := m.newCollectionRoot()
+	if err != nil {
+		m.ui.newColErr = "无法确定默认位置：" + err.Error() + "；也可以改用「打开集合」选择其他目录"
+		m.invalidator.Invalidate()
+		return
+	}
+	dir, err := explorer.CreateCollection(root, name)
+	if err != nil {
+		// 默认位置不可写（家目录只读、配额满、挂载点没挂）是常见的，文案里给出自救路径。
+		m.ui.newColErr = err.Error() + "；也可以改用「打开集合」选择其他目录"
+		m.invalidator.Invalidate()
+		return
+	}
+	m.ui.newColOpen = false
+	m.ui.newColErr = ""
+	m.openCollection(dir)
+	m.selectInitialEnvAfterInit(dir)
+	m.invalidator.Invalidate()
+}
+
+// revealCollectionRoot 在文件管理器里打开默认集合位置；目录还不存在就先建出来。
+func (m *Model) revealCollectionRoot() {
+	root, err := m.newCollectionRoot()
+	if err != nil {
+		m.ui.storageErr = "无法确定默认位置：" + err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		m.ui.storageErr = "默认位置不可用：" + err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	_ = revealDir(root)
+}
+
+// chooseCollectionRoot 让用户改「新集合放哪」：只影响之后的新建，已有集合原地不动。
+func (m *Model) chooseCollectionRoot() {
+	start := ""
+	if root, err := m.newCollectionRoot(); err == nil {
+		start = root
+	}
+	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: "选择新集合的默认位置", InitialDirectory: start})
+	if errors.Is(err, app.ErrCanceled) || path == "" {
+		return
+	}
+	if err != nil {
+		m.ui.storageErr = err.Error()
+		m.invalidator.Invalidate()
+		return
+	}
+	m.settings.CollectionRoot = path
+	if saveErr := settings.Save(m.settings); saveErr != nil {
+		m.ui.storageErr = "保存设置失败：" + saveErr.Error()
+	}
+	m.invalidator.Invalidate()
+}
+
+// resetCollectionRoot 恢复平台默认位置。
+func (m *Model) resetCollectionRoot() {
+	m.settings.CollectionRoot = ""
+	if err := settings.Save(m.settings); err != nil {
+		m.ui.storageErr = "保存设置失败：" + err.Error()
+	}
+	m.invalidator.Invalidate()
+}
+
 // openCollection 打开一个集合目录；缺清单时先问用户，确认后再初始化（与客户端同一条闸门）。
 func (m *Model) openCollection(dir string) {
 	dir = strings.TrimSpace(dir)

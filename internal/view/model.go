@@ -487,30 +487,32 @@ type workspaceUI struct {
 
 	settingsOpen    bool
 	settingsSection int
-	paletteOpen     bool
-	trashOpen       bool
-	curlOpen        bool
-	curlText        string
-	curlErr         string
-	curlFolder      string   // 导入到哪个分组（"(集合根)" 表示根）
-	curlName        string   // 可选：导入后的显示名
-	curlFolders     []string // 打开弹窗时算好的分组下拉选项
-	trashRows       []explorer.TrashItem
-	trashMsg        string
-	paletteQuery    string
-	themePick       int
-	imeDetail       string
-	dirLine         string
-	envLine         string
-	collectionName  string
-	timeoutText     string
-	proxyText       string
-	clientCertText  string
-	clientKeyText   string
-	follow          bool
-	insecure        bool
-	persistCookies  bool
-	closeToTray     bool
+	// storageErr 是「集合存储」分区里改默认位置失败时的提示。
+	storageErr     string
+	paletteOpen    bool
+	trashOpen      bool
+	curlOpen       bool
+	curlText       string
+	curlErr        string
+	curlFolder     string   // 导入到哪个分组（"(集合根)" 表示根）
+	curlName       string   // 可选：导入后的显示名
+	curlFolders    []string // 打开弹窗时算好的分组下拉选项
+	trashRows      []explorer.TrashItem
+	trashMsg       string
+	paletteQuery   string
+	themePick      int
+	imeDetail      string
+	dirLine        string
+	envLine        string
+	collectionName string
+	timeoutText    string
+	proxyText      string
+	clientCertText string
+	clientKeyText  string
+	follow         bool
+	insecure       bool
+	persistCookies bool
+	closeToTray    bool
 	// startMaximized 是「启动时最大化」的开关（存盘用反向字段 StartWindowed）。
 	startMaximized bool
 	sealSecrets    bool
@@ -593,6 +595,12 @@ type workspaceUI struct {
 	// 那个标签的槽位（确认后据此保存并关闭 / 直接关闭）。
 	unsavedOpen bool
 	unsavedSlot int
+	// newColOpen 是「新建集合」弹窗；newColAuto 是「只在一帧要焦点」的闩
+	// （AutoFocus 每帧声明会把焦点按住不放，概述编辑那边踩过同样的坑）。
+	newColOpen bool
+	newColName string
+	newColErr  string
+	newColAuto bool
 }
 
 // Model 一次运行的界面状态。
