@@ -100,9 +100,6 @@ func (m *Model) welcomePage(c ui.C) {
 			if ui.Button(c, "新建集合").Icon(IconPlus).Clicked() {
 				c.After(m.beginNewCollection)
 			}
-			if ui.Button(c, "打开集合").Icon(IconFolderOpen).Secondary().Clicked() {
-				c.After(m.chooseCollection)
-			}
 			if m.settings.LastCollection != "" {
 				if ui.Button(c, "打开上次的集合").Ghost().Clicked() {
 					c.After(func() { m.openCollection(m.settings.LastCollection) })
@@ -285,9 +282,6 @@ func (m *Model) collectionPicker(c ui.C) {
 		if menu.Item("新建集合…").Icon(IconPlus).Clicked() {
 			c.After(m.beginNewCollection)
 		}
-		if menu.Item("打开集合…").Icon(IconFolderOpen).Clicked() {
-			c.After(m.chooseCollection)
-		}
 		// 导入类动作移到了集合树顶部的 ⋯ 菜单，运行集合与导出只保留在
 		// 集合根的「更多」菜单和概览页 —— 这里只剩集合本身的开关。
 		closeItem := menu.Item("关闭当前集合")
@@ -422,12 +416,12 @@ func (m *Model) sidebar(c ui.C) {
 	m.sideC = c
 	ui.Column(c).Fill().Pad(px(6)).Gap(px(6)).Children(func() {
 		ui.Row(c).FillWidth().Gap(px(4)).Items(ui.Center).Children(func() {
-			// 树顶两个控件，都靠右：+ 打开集合，⋯ 是一个「悬停即展开」的菜单
+			// 树顶两个控件，都靠右：+ 新建集合，⋯ 是一个「悬停即展开」的菜单
 			// （导入与排序都在里面）。Spacer 放最前，按钮就被推到右边缘。
 			ui.Spacer(c)
-			if ui.Button(c, "打开集合").Icon(IconPlus).Outline().IconOnly().
-				Tooltip("打开集合").Clicked() {
-				c.After(m.chooseCollection)
+			if ui.Button(c, "新建集合").Icon(IconPlus).Outline().IconOnly().
+				Tooltip("新建集合").Clicked() {
+				c.After(m.beginNewCollection)
 			}
 			moreBtn := ui.Button(c, "更多").Icon(IconEllipsis).Outline().IconOnly().
 				Tooltip("导入 cURL、Postman、OpenCollection、集合包、Bruno 与排序")

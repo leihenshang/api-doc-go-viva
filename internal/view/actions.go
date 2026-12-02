@@ -935,38 +935,9 @@ func (m *Model) toggleAllTrash(on bool) {
 	m.invalidator.Invalidate()
 }
 
-// chooseCollection 打开系统目录选择框；失败（没有可用的对话框后端）就退回手输路径。
-// 用户点「取消」不算失败：直接什么都不做 —— 不要再弹一个「请输入路径」的框。
-func (m *Model) chooseCollection() {
-	start := ""
-	if m.col != nil {
-		start = filepath.Dir(m.col.Dir)
-	}
-	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: "打开集合目录", InitialDirectory: start})
-	if errors.Is(err, app.ErrCanceled) {
-		return
-	}
-	if err != nil {
-		m.ui.openErr = err.Error()
-		m.ui.pathText = ""
-		m.ui.pathOpen = true
-		m.invalidator.Invalidate()
-		return
-	}
-	if path == "" {
-		return // 取消（后端没区分取消/空选时也走这里）
-	}
-	m.openCollection(path)
-}
-
-// openPathInput 是手输路径弹窗的「打开」：复用 openCollection 的校验与闸门。
-func (m *Model) openPathInput() {
-	m.openCollection(m.ui.pathText)
-}
-
 // newCollectionRoot 是新建集合的父目录：设置里显式指定过就用它，否则用平台数据目录。
 //
-// 只影响「新建」——「打开集合」从不经过这里，所以改这项不会让已有集合"搬家"。
+// 只影响「新建」：已有的集合按路径记在最近列表里，改这项不会让它们"搬家"。
 func (m *Model) newCollectionRoot() (string, error) {
 	if dir := strings.TrimSpace(m.settings.CollectionRoot); dir != "" {
 		return dir, nil
@@ -1000,7 +971,7 @@ func (m *Model) createAndOpenCollection() {
 	}
 	root, err := m.newCollectionRoot()
 	if err != nil {
-		m.ui.newColErr = "无法确定默认位置：" + err.Error() + "；也可以改用「打开集合」选择其他目录"
+		m.ui.newColErr = "无法确定默认位置：" + err.Error() + "；可以在「设置 → 集合存储」里指定一个位置" + "；也可以改用「打开集合」选择其他目录"
 		m.invalidator.Invalidate()
 		return
 	}
@@ -1079,14 +1050,14 @@ func (m *Model) openCollection(dir string) {
 		return
 	}
 	if err != nil {
+		// 没有手输路径兜底了：失败就直接把原因摆出来（目录被删、权限不足、不是集合）。
 		m.ui.openErr = err.Error()
-		m.ui.pathOpen = true
-		m.ui.pathText = dir
+		m.ui.openErrOpen = true
 		m.invalidator.Invalidate()
 		return
 	}
 	m.ui.openErr = ""
-	m.ui.pathOpen = false
+	m.ui.openErrOpen = false
 	m.ui.initOpen = false
 	m.adoptCollection(col)
 }
@@ -1098,15 +1069,13 @@ func (m *Model) confirmInit() {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		m.ui.openErr = err.Error()
-		m.ui.pathOpen = true
-		m.ui.pathText = dir
+		m.ui.openErrOpen = true
 		m.invalidator.Invalidate()
 		return
 	}
 	if err := explorer.InitCollection(dir, ""); err != nil {
 		m.ui.openErr = err.Error()
-		m.ui.pathOpen = true
-		m.ui.pathText = dir
+		m.ui.openErrOpen = true
 		m.invalidator.Invalidate()
 		return
 	}

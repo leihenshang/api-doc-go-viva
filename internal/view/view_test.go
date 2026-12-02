@@ -1,7 +1,6 @@
 package view
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -520,35 +519,6 @@ func TestWindowTitle(t *testing.T) {
 	}
 	if title := New(col, "", nil).config().Title; title != "API-DOC-GO" {
 		t.Fatalf("窗口标题 = %q", title)
-	}
-}
-
-// TestChooseCollectionCancelKeepsQuiet 「打开集合」点取消时什么都不做：
-// 不再弹「请输入集合目录」的兜底框；只有真的失败（没有对话框后端）才退回手输路径。
-func TestChooseCollectionCancelKeepsQuiet(t *testing.T) {
-	col, err := explorer.Load(writeCollection(t, "http://example.invalid"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	model := New(col, "", nil)
-	driver := openWindow(t, model)
-
-	if err := driver.QueueOpenDirectory("", app.ErrCanceled); err != nil {
-		t.Fatalf("QueueOpenDirectory: %v", err)
-	}
-	model.chooseCollection()
-	pump(t, driver)
-	if model.ui.pathOpen || model.ui.openErr != "" {
-		t.Fatalf("取消后不该弹手输路径框：pathOpen=%v err=%q", model.ui.pathOpen, model.ui.openErr)
-	}
-
-	if err := driver.QueueOpenDirectory("", errors.New("no dialog backend")); err != nil {
-		t.Fatalf("QueueOpenDirectory: %v", err)
-	}
-	model.chooseCollection()
-	pump(t, driver)
-	if !model.ui.pathOpen {
-		t.Fatal("没有目录对话框可用时应退回手输路径")
 	}
 }
 
@@ -2109,7 +2079,7 @@ func TestCollectionPickerSwitchesRoots(t *testing.T) {
 }
 
 // TestStartsWithoutCollection 双击启动（没有 -collection）时窗口照常打开，
-// 首屏给「打开集合」；打开后占位根被真实集合替换，不留下「未打开集合」。
+// 首屏给「新建集合」（选目录的入口已移除）；打开后占位根被真实集合替换。
 func TestStartsWithoutCollection(t *testing.T) {
 	model := New(nil, "", nil)
 	driver := openWindow(t, model)
@@ -2117,8 +2087,11 @@ func TestStartsWithoutCollection(t *testing.T) {
 	if !shows(driver, "尚未打开集合") {
 		t.Fatalf("空状态首屏没画出来：%v", painted(driver))
 	}
-	if !hasControl(driver, "打开集合") {
-		t.Fatal("空状态里没有「打开集合」入口")
+	if !hasControl(driver, "新建集合") {
+		t.Fatal("空状态里没有「新建集合」入口")
+	}
+	if hasControl(driver, "打开集合") {
+		t.Fatal("选目录的入口应已移除，首屏不该再有「打开集合」")
 	}
 
 	dir := writeCollection(t, "http://example.invalid")
@@ -3389,7 +3362,7 @@ func TestCommandPaletteGroupsAndShortcuts(t *testing.T) {
 		t.Fatalf("Chord: %v", err)
 	}
 	pump(t, driver)
-	for _, want := range []string{"命令 新建请求", "命令 打开集合"} {
+	for _, want := range []string{"命令 新建请求", "命令 新建集合"} {
 		found := false
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.Label == want {

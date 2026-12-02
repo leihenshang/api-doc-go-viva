@@ -564,9 +564,10 @@ type workspaceUI struct {
 
 	pendingDir string
 	initOpen   bool
-	pathOpen   bool
-	pathText   string
-	openErr    string
+	// openErrOpen 是「打开集合失败」的只读提示弹窗：选目录的入口已经移除，
+	// 失败原因（目录被删、权限不足、不是集合）只能这样告诉用户。
+	openErrOpen bool
+	openErr     string
 
 	envRenameOpen bool
 	envRenameName string
@@ -868,7 +869,7 @@ type Model struct {
 // New 建模型：列表行名直接取自集合，过滤后仍按「方法 + 名称」朗读。
 func New(col *explorer.Collection, envName string, vars map[string]string) *Model {
 	if col == nil {
-		// 空状态：窗口照常打开，首屏只提供「打开集合」。
+		// 空状态：窗口照常打开，首屏提供「新建集合」与「打开上次的集合」。
 		col = &explorer.Collection{Name: "未打开集合"}
 	}
 	m := &Model{

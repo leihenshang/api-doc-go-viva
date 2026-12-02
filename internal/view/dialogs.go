@@ -175,12 +175,12 @@ func (m *Model) historyClearDialog(c ui.C) {
 // newCollectionDialog 是「新建集合」：只填名字，位置由「默认集合位置」决定。
 //
 // 不选目录是刻意的：绝大部分用户只想"马上有个地方开始记接口"，系统目录框会多一步
-// 且容易选错地方。想自己挑目录的人走「打开集合」（完全保留）。
+// 且容易选错地方；要换位置去「设置 → 集合存储」改默认根。
 func (m *Model) newCollectionDialog(c ui.C) {
 	if !m.ui.newColOpen {
 		return
 	}
-	root := "（无法确定默认位置，请用「打开集合」）"
+	root := "（无法确定默认位置，请在「设置 → 集合存储」里指定）"
 	if dir, err := m.newCollectionRoot(); err == nil {
 		root = dir
 	}
@@ -219,7 +219,7 @@ func (m *Model) newCollectionDialog(c ui.C) {
 func (m *Model) settingsStorage(c ui.C) {
 	root, err := m.newCollectionRoot()
 	if err != nil {
-		root = "（无法确定，请用「打开集合」）"
+		root = "（无法确定，请在「设置 → 集合存储」里指定）"
 	}
 	ui.Text(c, "新建集合的位置").FontSize(fs(12.5)).Bold()
 	ui.Wrap(c, "新集合建在这里。只影响之后新建的集合；已经打开的集合位置不变。").
@@ -1869,23 +1869,20 @@ func (m *Model) newEnvDialog(c ui.C) {
 	})
 }
 
-// openCollectionDialogs 是「打开集合」的三步：手输路径兜底、初始化确认、错误提示。
+// openCollectionDialogs 是打开集合相关的两个弹窗：失败提示、初始化确认。
+//
+// 选目录的入口已经移除（只保留软件内新建），这里不再有手输路径的兜底框。
 func (m *Model) openCollectionDialogs(c ui.C) {
-	ui.Modal(c, &m.ui.pathOpen, "打开集合", ui.ModalSpec{}, func() {
-		ui.Column(c).FillWidth().Gap(px(10)).Children(func() {
-			ui.Text(c, "输入集合目录的绝对路径（目录里应有 opencollection.yml）。").FontSize(fs(11)).Muted()
-			ui.TextField(c, &m.ui.pathText, "集合目录", "/home/you/collections/demo").FillWidth()
-			if m.ui.openErr != "" {
-				ui.Text(c, m.ui.openErr).FontSize(fs(11)).Color(c.Theme().Danger)
-			}
+	ui.Modal(c, &m.ui.openErrOpen, "打开集合失败", ui.ModalSpec{}, func() {
+		ui.Column(c).FillWidth().Gap(px(8)).Children(func() {
+			ui.Text(c, m.ui.openErr).FontSize(fs(12))
+			ui.Text(c, "目录可能已被移动或删除；新建一个集合，或在集合下拉的「最近打开」里换一个。").
+				FontSize(fs(11)).Muted()
 		})
 	}, func() {
 		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
-			if ui.Button(c, "取消").Clicked() {
-				m.ui.pathOpen = false
-			}
-			if ui.Button(c, "打开").Clicked() {
-				c.After(m.openPathInput)
+			if ui.Button(c, "知道了").Clicked() {
+				m.ui.openErrOpen = false
 			}
 		})
 	})

@@ -47,8 +47,8 @@ func CreateCollection(root, name string) (string, error) {
 	}
 	if err := InitCollection(dir, name); err != nil {
 		// 回滚只删"我们自己刚建的那一层空目录"：os.Remove 对非空目录会失败，
-		// 所以半初始化的目录（清单已写、环境没建成）会留下来 —— 那正是我们要的，
-		// 用户还能用「打开集合」把它打开，不丢东西。root 本身不删。
+		// 所以半初始化的目录（清单已写、环境没建成）会留下来 —— 那正是我们要的：
+		// 下次用同样的名字新建时会命中「空目录复用/同名避让」逻辑，内容不丢。
 		_ = os.Remove(dir)
 		return "", err
 	}

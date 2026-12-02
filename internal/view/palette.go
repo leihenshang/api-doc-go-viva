@@ -40,7 +40,7 @@ var paletteGroups = []paletteGroup{
 		{name: "关闭当前标签", hint: primaryName() + " W", run: func(m *Model) { m.closeTab(m.curTab) }},
 	}},
 	{"集合", []paletteCommand{
-		{name: "打开集合", run: func(m *Model) { m.chooseCollection() }},
+		{name: "新建集合", run: func(m *Model) { m.beginNewCollection() }},
 		{name: "导入 Postman 集合", run: func(m *Model) { m.openImport(0) }},
 		{name: "导入 OpenCollection 集合", run: func(m *Model) { m.openImport(1) }},
 	}},
