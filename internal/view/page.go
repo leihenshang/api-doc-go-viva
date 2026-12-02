@@ -719,8 +719,10 @@ func (m *Model) tabItem(c ui.C, tab *tabState, slot int, active bool) {
 				label.Bold()
 			}
 			if m.tabDirty(slot) {
-				// 未保存的标签在名字后面点一个小圆点：一眼能看出「这个还没存」。
-				ui.Text(c, "•").FontSize(fs(12)).Color(theme.Primary)
+				// 未保存的标签在名字后面点一个实心圆点：一眼能看出「这个还没存」。
+				// 用 ● 而不是 •：后者在 12px 字号下墨迹只有 4px 左右，标签栏里几乎看不见；
+				// ● 同字号约 10px，视觉直径差不多是它的 2.5 倍，不撑高行（行高 35）。
+				ui.Text(c, "●").FontSize(fs(12)).Color(theme.Primary)
 			}
 			if ui.Button(c, "关闭 "+title).Icon(IconX).IconOnly().Ghost().Tooltip("关闭标签").Clicked() {
 				c.After(func() { m.requestCloseTab(slot) })

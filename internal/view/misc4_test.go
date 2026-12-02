@@ -120,8 +120,18 @@ func TestDirtyTabShowsDotAndAsksOnClose(t *testing.T) {
 	if !model.tabDirty(0) {
 		t.Fatal("改过之后标签应判定为脏")
 	}
-	if !shows(driver, "•") {
+	if !shows(driver, "●") {
 		t.Fatalf("脏标签的名字后面应有保存点：%v", painted(driver))
+	}
+	// 保存点要够显眼：● 在 12px 字号下文本盒宽约 12（旧的 • 只有 6）。
+	for _, label := range driver.Snapshot().Labels {
+		if label.Value != "●" {
+			continue
+		}
+		if label.Bounds.Width < 10 || label.Bounds.Height < 10 {
+			t.Fatalf("保存点太小：%.1f×%.1f（旧 • 是 6×19，现在应明显更大）",
+				label.Bounds.Width, label.Bounds.Height)
+		}
 	}
 
 	click(t, driver, "关闭 健康检查")
