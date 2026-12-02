@@ -718,13 +718,17 @@ func (m *Model) tabItem(c ui.C, tab *tabState, slot int, active bool) {
 			if active {
 				label.Bold()
 			}
+			if m.tabDirty(slot) {
+				// 未保存的标签在名字后面点一个小圆点：一眼能看出「这个还没存」。
+				ui.Text(c, "•").FontSize(fs(12)).Color(theme.Primary)
+			}
 			if ui.Button(c, "关闭 "+title).Icon(IconX).IconOnly().Ghost().Tooltip("关闭标签").Clicked() {
-				c.After(func() { m.closeTab(slot) })
+				c.After(func() { m.requestCloseTab(slot) })
 			}
 		})
 		ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
 			if menu.Item("关闭").Clicked() {
-				c.After(func() { m.closeTab(slot) })
+				c.After(func() { m.requestCloseTab(slot) })
 			}
 			if menu.Item("关闭其他").Clicked() {
 				c.After(func() { m.closeOthers(slot) })
@@ -823,6 +827,8 @@ func (m *Model) detail(c ui.C, entry *explorer.Entry) {
 	ui.Column(c).Fill().Pad(px(16)).Gap(px(10)).Children(func() {
 		m.requestTitle(c, entry)
 		m.requestBar(c, entry)
+		// 地址栏下面列出 URL 用到的变量：变量名高亮 + 当前环境里的值。
+		m.urlVarChips(c)
 		// WebSocket 的两个 WS 专属输入：连接前配「自动发什么」，连接后能「再发一条」。
 		m.wsOnOpenPane(c, entry)
 		m.wsSendRow(c, entry)

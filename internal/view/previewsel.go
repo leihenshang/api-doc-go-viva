@@ -51,6 +51,8 @@ func (m *Model) previewPointer(event gfx.PointerEvent) gfx.EventResult {
 			return gfx.EventResult{}
 		}
 		m.docs.pv = previewSel{key: m.docs.pvKey, anchor: offset, focus: offset, active: true}
+		// 这里拿不到 Box，只能记一个意向：下一帧绘制时由 syncPreviewFocus 请求焦点。
+		m.docs.pvRequest = true
 		m.invalidator.Invalidate()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.PointerMove:
@@ -84,6 +86,35 @@ func (m *Model) copyPreviewSelection() bool {
 	_ = ui.SetClipboardText(text)
 	m.invalidator.Invalidate()
 	return true
+}
+
+// syncPreviewFocus 让预览控件在按下后拿到焦点，并在焦点离开时作废选区。
+//
+// 为什么需要它：预览的选区是自绘的、不占文本系统的焦点，点一下别的输入框之后
+// 高亮会一直留在画面上（用户报的就是这个）。这里在绘制期比对 Canvas 的当前焦点：
+// 拿过焦点又丢了，就把选区清掉。pvFocus 是必须的闩 —— 请求焦点的那一帧焦点
+// 还没落地，没有它刚选完就立刻被清空。
+func (m *Model) syncPreviewFocus(c ui.C, block ui.Box) {
+	m.docs.pvID = block.N().ID
+	canvas := c.Canvas()
+	if canvas == nil {
+		return
+	}
+	if m.docs.pvRequest {
+		m.docs.pvRequest = false
+		block.RequestFocus()
+		m.invalidator.Invalidate()
+	}
+	if canvas.Focused() == m.docs.pvID {
+		m.docs.pvFocus = true
+		return
+	}
+	if m.docs.pvFocus && !m.docs.pv.active && m.docs.pv.key != "" {
+		// 焦点走到别处（点输入框、切标签）：选中态不该还留着。
+		m.docs.pv = previewSel{}
+		m.docs.pvFocus = false
+		m.invalidator.Invalidate()
+	}
 }
 
 // previewPaint 是本帧预览的绘制参数：选区只画给「它属于的那一段预览」。

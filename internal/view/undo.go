@@ -25,6 +25,16 @@ func (m *Model) markEdited() {
 	m.noteEdit()
 }
 
+// markEditedManual 标记「有改动」但不排自动保存：生成类操作（从响应生成字段等）
+// 由用户自己决定什么时候落盘。否则自动保存在两秒后悄悄写盘，用户还没看清内容，
+// 文件已经被改掉了。
+func (m *Model) markEditedManual() {
+	m.req.dirty = true
+	m.editSeq++
+	m.autoSavePending = false
+	m.invalidator.Invalidate()
+}
+
 // captureUndo 在帧末调用：这一帧有过编辑就按「400ms 合并」的规则压栈。
 func (m *Model) captureUndo() {
 	if m.editSeq == m.snapSeq {

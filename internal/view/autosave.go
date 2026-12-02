@@ -82,6 +82,12 @@ func (m *Model) autoSaveRequest(entry *explorer.Entry) {
 	m.req.note = "已自动保存 " + time.Now().Format("15:04")
 	drafts.Delete(m.draftDir(), drafts.Request, m.col.Dir, entry.File)
 	m.syncTreeName(entry)
+	// 基线哈希必须跟着走：SaveRequestChecked 拿它判断「磁盘有没有被别的程序改过」，
+	// 自动保存刚写过的文件如果不刷新基线，用户紧接着按 Ctrl+S 就会撞上
+	// 「这个文件已被其它程序修改」——其实那次修改是我们自己。
+	if hash, hashErr := explorer.HashRequest(m.col.Dir, entry.File); hashErr == nil {
+		m.req.base = hash
+	}
 }
 
 // writeRequestDraft 把当前编辑写成草稿文件（不碰集合）。

@@ -274,3 +274,75 @@ func (m *Model) hostVariableCandidate() string {
 	}
 	return next
 }
+
+// varSegment 是地址栏高亮渲染的一段：普通文本，或一个 {{变量}}。
+type varSegment struct {
+	text     string
+	variable bool
+}
+
+// splitVarSegments 把地址拆成「普通文本 / 变量」交替的段，给只读态的行内高亮用。
+//
+// 认 {{名字}} 与「只写了 {{ 还没收尾」的半截（打字过程中很常见）：半截也按变量着色，
+// 用户能立刻看出这里少了个右括号。名字为空（{{}}）不算变量。
+func splitVarSegments(url string) []varSegment {
+	if url == "" {
+		return nil
+	}
+	out := make([]varSegment, 0, 4)
+	rest := url
+	for {
+		at := strings.Index(rest, "{{")
+		if at < 0 {
+			break
+		}
+		if at > 0 {
+			out = append(out, varSegment{text: rest[:at]})
+		}
+		tail := rest[at+2:]
+		end := strings.Index(tail, "}}")
+		if end < 0 {
+			// 没闭合：剩下的整段都算变量片段（含名字），着色提醒用户。
+			out = append(out, varSegment{text: rest[at:], variable: strings.TrimSpace(tail) != ""})
+			return out
+		}
+		name := tail[:end]
+		if strings.TrimSpace(name) == "" {
+			out = append(out, varSegment{text: rest[at : at+2+end+2]})
+		} else {
+			out = append(out, varSegment{text: rest[at : at+2+end+2], variable: true})
+		}
+		rest = tail[end+2:]
+	}
+	if rest != "" {
+		out = append(out, varSegment{text: rest})
+	}
+	return out
+}
+
+// urlVarNames 是 URL 里按出现顺序去重的变量名。
+func urlVarNames(url string) []string {
+	out := make([]string, 0, 4)
+	seen := map[string]bool{}
+	for _, seg := range splitVarSegments(url) {
+		if !seg.variable {
+			continue
+		}
+		name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(seg.text, "{{"), "}}"))
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+// ellipsisText 按字符数截断，超出部分用省略号收尾（变量 chips 里显示值用）。
+func ellipsisText(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
+}

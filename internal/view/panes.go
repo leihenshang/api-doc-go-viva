@@ -46,15 +46,17 @@ func (m *Model) requestTitle(c ui.C, entry *explorer.Entry) {
 func (m *Model) summaryLine(c ui.C) {
 	summary := strings.TrimSpace(m.req.summary)
 	if !m.ui.summaryEditing {
-		text := summary
-		if text == "" {
-			text = "添加概述"
-		}
-		line := ui.Text(c, text).FontSize(fs(12)).Muted().Ellipsis().
-			Hit(ui.ID(c), "接口概述").Tooltip("点击编辑接口概述")
-		if line.Clicked() {
-			c.After(m.beginSummaryEdit)
-		}
+		// 文本态与输入态共用同一个行高（输入框高 = 主题的 ControlHeight）：
+		// 点进编辑时下面的内容不跳。
+		ui.Row(c).FillWidth().Gap(px(6)).Items(ui.Center).Height(c.Theme().Metrics.ControlHeight).Children(func() {
+			text := summary
+			if text == "" {
+				text = "添加概述"
+			}
+			// 过长就在行内截断（尾随省略号），完整内容进编辑框才能看到。
+			ui.Text(c, text).FontSize(fs(12)).Muted().Ellipsis().Grow(1).MinWidth(0)
+			m.summaryEditButton(c)
+		})
 		return
 	}
 	field := ui.TextField(c, &m.req.summary, "概述", "一句话说明这个接口").FillWidth()
@@ -90,6 +92,26 @@ func (m *Model) summaryLine(c ui.C) {
 	}
 }
 
+// summaryEditButton 是概述行末的编辑入口：只有一个铅笔图标，没有文字。
+//
+// 不用 ui.Button 的原因：Button 的 caption 就是它的 label，而 Hit 也会写同一个
+// label —— 想给测试和无障碍留个名字，就会把名字画到按钮上。这里照仓库入口那样
+// 自绘：Hit 挂在 Row 上，只有 Icon 是内容。
+func (m *Model) summaryEditButton(c ui.C) {
+	box := ui.Row(c).Size(px(24), px(22)).Shrink(0).Center().Radius(px(4)).
+		Transition().
+		Hover(ui.Look{}.Background(m.pal.hover)).
+		Focus(ui.Look{}.Ring(2, m.theme.Ring)).
+		Hit(ui.ID(c), "编辑接口概述").
+		Tooltip("编辑接口概述")
+	if box.Clicked() {
+		c.After(m.beginSummaryEdit)
+	}
+	box.Children(func() {
+		ui.Icon(c, IconPencil).Size(px(14), px(14)).Color(m.theme.MutedForeground)
+	})
+}
+
 // beginSummaryEdit 把标题下方的概述换成输入框（下一帧它会自动拿走焦点）。
 func (m *Model) beginSummaryEdit() {
 	m.ui.summaryEditing, m.ui.summaryFocus, m.ui.summaryAuto = true, false, false
@@ -103,6 +125,44 @@ func (m *Model) endSummaryEdit() {
 	}
 	m.ui.summaryEditing, m.ui.summaryFocus, m.ui.summaryAuto = false, false, false
 	m.invalidator.Invalidate()
+}
+
+// urlVarChips 在地址栏下面列出 URL 用到的变量：变量名按主色高亮，后面跟当前环境里的值。
+//
+// 为什么不做成「行内高亮」：地址栏是 ui.TextField，文本由本地编辑器绘制，
+// 框架的 Box.Highlight 只对 Label 生效、也只支持一个 query，而 TextField 不暴露
+// 文本几何，没法在里面叠背景块。用一行 chips 达到同样的目的——一眼看出哪里是变量、
+// 解析成什么——而编辑行为（光标、Tab 候选、{{ 补全）一点不动。
+func (m *Model) urlVarChips(c ui.C) {
+	names := urlVarNames(m.req.url)
+	if len(names) == 0 {
+		return
+	}
+	const maxChips = 4
+	theme := c.Theme()
+	ui.Row(c).FillWidth().Gap(px(6)).Items(ui.Center).Children(func() {
+		ui.Text(c, "变量").FontSize(fs(10)).Muted()
+		shown := names
+		if len(shown) > maxChips {
+			shown = shown[:maxChips]
+		}
+		for _, name := range shown {
+			ui.Text(c, "{{"+name+"}}").FontSize(fs(10)).Mono().
+				Color(m.pal.accent).Background(m.pal.accentTint).
+				Radius(px(3)).PadX(px(4)).
+				Hit(ui.ID(c), "变量 "+name).Tooltip("环境变量 " + name)
+			value, defined := m.vars[name]
+			switch {
+			case defined && strings.TrimSpace(value) != "":
+				ui.Text(c, ellipsisText(value, 40)).FontSize(fs(10)).Mono().Muted()
+			default:
+				ui.Text(c, "未定义").FontSize(fs(10)).Color(theme.Danger)
+			}
+		}
+		if rest := len(names) - len(shown); rest > 0 {
+			ui.Text(c, "+"+strconv.Itoa(rest)).FontSize(fs(10)).Muted()
+		}
+	})
 }
 
 // requestBar 是地址栏：方法 + 地址，紧跟「保存请求」「发送」两个动作，
@@ -1206,11 +1266,11 @@ func (m *Model) docDetail(c ui.C, entry *explorer.Entry) {
 			m.docMarkdownTools(c)
 			// 左写右看：分隔条可拖，宽度记在 m.mdSplit 里。
 			ui.Row(c).FillWidth().Grow(1).FillHeight().Children(func() {
-				// 源码栏也按预览卡片的卡片内边距（card.View 的 24）留白：两栏的正文
-				// 才会从同一条水平线开始、在同一条线上结束（M2）。
-				ui.Column(c).Width(m.mdSplit.Pos).MinWidth(0).FillHeight().
-					Pad(docPanePadding).Children(func() {
-					m.docSourcePane(c)
+				// 源码栏也套一张与预览栏同款的卡片（同边框、同页脚线）：两栏的**轮廓**
+				// 才会一样高。只对齐正文内边距（原先的做法）时，右栏多一条页脚，
+				// 左栏看着就矮一截。
+				ui.Column(c).Width(m.mdSplit.Pos).MinWidth(0).FillHeight().Children(func() {
+					m.docSourceCard(c)
 				})
 				ui.Splitter(c, &m.mdSplit).Mins(px(240), px(240)).
 					Hit(ui.ID(c), "拖动调整文档与预览的宽度")
@@ -1306,6 +1366,27 @@ func (m *Model) docCodeDraw(d *ui.DrawContext) {
 }
 
 // docPreviewPane 是预览栏：卡片外框 + 可滚动正文（v0.6.9 的 ui/card）。
+// docSourceCard 是双屏态的源码栏：复刻预览卡的轮廓（同内边距、边框、圆角、
+// 页脚分隔线），但**自己撑满**高度。
+//
+// 不用 card.View：卡片高度是「内容多高就多高」（文档明说 as tall as its sections），
+// 左侧源码只有一块编辑器、右侧预览有整篇正文，两栏一高一矮，轮廓又对不上了。
+func (m *Model) docSourceCard(c ui.C) {
+	theme := c.Theme()
+	metrics := theme.Metrics
+	rim := theme.Foreground
+	rim.Alpha *= 0.10 // 与 card.View 的描边同色
+	ui.Column(c).Fill().Pad(px(docPanePadding)).Gap(px(8)).
+		Background(theme.Card).Border(1, rim).Radius(metrics.RadiusSurface + 4).
+		Shadow(gfx.ShadowXS).Children(func() {
+		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			m.docSourcePane(c)
+		})
+		ui.Divider(c)
+		ui.Text(c, "Markdown 源码").FontSize(fs(10)).Muted()
+	})
+}
+
 func (m *Model) docPreviewPane(c ui.C, textWidth float32) {
 	card.View(c, card.Spec{
 		FooterBorder: true,
@@ -1348,6 +1429,7 @@ func (m *Model) previewBlock(c ui.C, source, key, base string, width float32) {
 		}
 	}
 	block := ui.Control(c, "文档预览", &m.docs.previewHandlers).FillWidth().Height(height)
+	m.syncPreviewFocus(c, block)
 	m.previewBlockDraw(block, source, key, base, width)
 	if m.previewSelection() != "" && block.Shortcut(ui.Primary, "c") {
 		m.copyPreviewSelection()

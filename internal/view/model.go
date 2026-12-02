@@ -122,6 +122,12 @@ type docState struct {
 	// （能按坐标换算偏移）；mermaid 分段预览为 false。
 	pvKey   string
 	pvReady bool
+	// pvID 是这块预览控件的命中身份，pvRequest 表示下一帧要把它请成焦点控件
+	// （按下时没能直接拿 Box），pvFocus 记录它确实拿到过焦点 —— 只有拿过焦点，
+	// 才发现得了「焦点走掉了」（见 previewsel.go 的失焦清选区）。
+	pvID      gfx.ID
+	pvRequest bool
+	pvFocus   bool
 	// previewHandlers 是预览控件的指针处理器：声明一次、跨帧复用。
 	previewHandlers ui.Handlers
 }
@@ -583,6 +589,10 @@ type workspaceUI struct {
 	// summaryAuto 记住「进编辑态那一帧已经要过焦点了」：AutoFocus 每帧声明一次
 	// 就会把焦点一直按在输入框上，用户点别处也走不掉（见 panes.go 的 summaryLine）。
 	summaryAuto bool
+	// unsavedOpen 是「关闭一个有未保存改动的标签」时的确认弹窗；unsavedSlot 是
+	// 那个标签的槽位（确认后据此保存并关闭 / 直接关闭）。
+	unsavedOpen bool
+	unsavedSlot int
 }
 
 // Model 一次运行的界面状态。

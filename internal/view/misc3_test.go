@@ -137,19 +137,23 @@ func TestDocEditorPanesAlign(t *testing.T) {
 	if diff := preview.Y - source.Y; diff > 2 || diff < -2 {
 		t.Fatalf("源码区与预览区应从同一高度开始：源码 y=%.1f 预览 y=%.1f", source.Y, preview.Y)
 	}
-	// 底部也要对齐：预览卡的页脚（「共 N 行 · M 字」）就是右栏的内边界。
-	footer := float32(0)
-	for _, label := range driver.Snapshot().Labels {
-		if strings.HasPrefix(label.Value, "共 ") && strings.Contains(label.Value, " 行 · ") {
-			footer = label.Bounds.Y + label.Bounds.Height
+	// 轮廓也要等高：两栏现在是同款卡片（同内边距、同页脚线），比两侧页脚文字的底边。
+	// 不能比「源码控件底 vs 预览页脚底」——页脚在源码控件下面，那样比会把
+	// 页脚与分隔线的高度算成误差。
+	footerBottom := func(prefix string) float32 {
+		for _, label := range driver.Snapshot().Labels {
+			if strings.HasPrefix(label.Value, prefix) {
+				return label.Bounds.Y + label.Bounds.Height
+			}
 		}
+		return 0
 	}
-	if footer == 0 {
-		t.Fatalf("找不到预览卡片的页脚：%v", painted(driver))
+	left, right := footerBottom("Markdown 源码"), footerBottom("共 ")
+	if left == 0 || right == 0 {
+		t.Fatalf("找不到两栏的页脚：%v", painted(driver))
 	}
-	sourceBottom := source.Y + source.Height
-	if diff := footer - sourceBottom; diff > 2 || diff < -2 {
-		t.Fatalf("两栏底边应对齐：源码底=%.1f 预览底=%.1f", sourceBottom, footer)
+	if diff := right - left; diff > 2 || diff < -2 {
+		t.Fatalf("两栏轮廓应等高：左页脚底=%.1f 右页脚底=%.1f", left, right)
 	}
 }
 
@@ -198,6 +202,51 @@ func TestDocPreviewTextSelectable(t *testing.T) {
 	pump(t, driver)
 	if got := driver.Clipboard(); got != picked {
 		t.Fatalf("选中后 Ctrl+C 应把选中的文字放进剪贴板：剪贴板=%q 选中=%q", got, picked)
+	}
+}
+
+// TestDocPreviewSelectionClearsOnBlur 预览里选中文字后点到别处（失焦），选中态要清掉。
+func TestDocPreviewSelectionClearsOnBlur(t *testing.T) {
+	col, err := explorer.Load(filepath.Join("..", "explorer", "testdata", "docs"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	doc := firstDoc(t, col)
+	model := New(col, "", nil)
+	driver := openWindow(t, model)
+	t.Cleanup(func() { model.setDocSplit(false) })
+	model.openEntry(doc)
+	model.setDocSplit(true)
+	model.invalidator.Invalidate()
+	pump(t, driver)
+
+	area := hitBoundsOf(t, driver, "文档预览")
+	y := area.Y + 8
+	if err := driver.Press(area.X+area.Width/2, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatalf("Press: %v", err)
+	}
+	pump(t, driver)
+	for step := 1; step <= 4; step++ {
+		x := area.X + area.Width/2 - (area.Width/2-4)*float32(step)/4
+		if err := driver.Move(x, y); err != nil {
+			t.Fatalf("Move: %v", err)
+		}
+		pump(t, driver)
+	}
+	if err := driver.Release(area.X+4, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	pump(t, driver)
+	if strings.TrimSpace(model.previewSelection()) == "" {
+		t.Fatalf("拖选后应产生选区：%v", painted(driver))
+	}
+
+	// 点源码编辑器：焦点离开预览，选区应该作废。
+	click(t, driver, "文档内容")
+	pump(t, driver)
+	pump(t, driver)
+	if got := model.previewSelection(); got != "" {
+		t.Fatalf("失焦后预览选区应清空，实际还选中 %q", got)
 	}
 }
 
@@ -251,7 +300,7 @@ func TestSummaryBlurReturnsToText(t *testing.T) {
 	click(t, driver, "GET 健康检查")
 	pump(t, driver)
 
-	click(t, driver, "接口概述")
+	click(t, driver, "编辑接口概述")
 	pump(t, driver)
 	pump(t, driver)
 	if !model.ui.summaryEditing {

@@ -157,6 +157,13 @@ func (m *Model) drainMCPChanged() {
 	for i := range m.roots {
 		m.reloadRoot(i)
 	}
+	// AI 改的可能正是当前打开的这一条：没有本地未保存改动时直接把磁盘版本装回来，
+	// 详情页立刻跟着变（这是 MCP 与手动编辑的区别 —— 它不需要用户再点保存）。
+	// 本地有改动时不覆盖，留给用户自己决定（保存会走冲突提示）。
+	if tab := m.activeTab(); tab != nil && tab.file != "" && !m.tabDirty(m.curTab) {
+		m.reloadActive()
+		m.req.note = "已同步 AI 的修改"
+	}
 	m.invalidator.Invalidate()
 }
 

@@ -48,6 +48,7 @@ func (m *Model) dialogs(c ui.C) {
 	m.settingsDialog(c)
 	m.mcpDialog(c)
 	m.mcpConsentDialog(c)
+	m.unsavedDialog(c)
 	m.envDialog(c)
 	m.newEnvDialog(c)
 	m.openCollectionDialogs(c)
@@ -165,6 +166,41 @@ func (m *Model) historyClearDialog(c ui.C) {
 					m.ui.historyClearOpen = false
 					m.clearHistory()
 				})
+			}
+		})
+	})
+}
+
+// unsavedDialog 是关闭「有未保存改动」的标签前的确认。
+//
+// 三个选择：保存并关闭（保存失败就留在原标签）、不保存直接关、取消。
+// 只在单标签关闭入口拦一道；「关闭其他 / 关闭全部」不逐个弹窗，免得一次刷屏。
+func (m *Model) unsavedDialog(c ui.C) {
+	if !m.ui.unsavedOpen {
+		return
+	}
+	name := "这个标签"
+	if slot := m.ui.unsavedSlot; slot >= 0 && slot < len(m.tabs) {
+		name = "「" + m.tabTitleAt(slot) + "」"
+	}
+	ui.Modal(c, &m.ui.unsavedOpen, "有未保存的改动", ui.ModalSpec{}, func() {
+		ui.Column(c).FillWidth().Gap(px(10)).Children(func() {
+			ui.Text(c, name+"还有没保存的改动。").FontSize(fs(12))
+			ui.Text(c, "可以先保存再关闭；不保存关闭的话，这次的修改不会写进集合文件。").
+				FontSize(fs(11)).Muted()
+		})
+	}, func() {
+		ui.Row(c).FillWidth().Gap(px(8)).Justify(ui.End).Children(func() {
+			if ui.Button(c, "取消").Clicked() {
+				m.ui.unsavedOpen = false
+			}
+			if ui.Button(c, "不保存关闭").Destructive().Clicked() {
+				slot := m.ui.unsavedSlot
+				m.ui.unsavedOpen = false
+				c.After(func() { m.closeTab(slot) })
+			}
+			if ui.Button(c, "保存并关闭").Clicked() {
+				c.After(m.unsavedSaveAndClose)
 			}
 		})
 	})

@@ -1627,10 +1627,11 @@ func (m *Model) saveEnv() {
 	if name == "" {
 		name = oldName
 	}
-	// 空态（集合里还没有环境、用户也没先「新建环境」）绝不能落盘一个空名环境：
-	// 文件名会是 environments/.yml，环境列表里也永远看不到它。
+	// 空态（集合里还没有环境、用户也没先点「新建环境」）：只要填了合法的名字，
+	// 保存就等于新建 —— 不再要求先走一遍「新建环境」弹窗。名字为空仍要拦下，
+	// 否则会写出 environments/.yml（文件名是空的，列表里也永远看不到它）。
 	if name == "" {
-		m.ui.envErr = "先新建一个环境"
+		m.ui.envErr = "填一个环境名再保存"
 		m.invalidator.Invalidate()
 		return
 	}
@@ -1639,7 +1640,9 @@ func (m *Model) saveEnv() {
 		m.invalidator.Invalidate()
 		return
 	}
-	if name != oldName {
+	// 只有「改的是一个已有环境的名字」才需要重命名；空态（oldName 为空）没有源文件，
+	// 直接按名字 SaveEnvAll 落盘就是新建。
+	if oldName != "" && name != oldName {
 		if err := explorer.RenameEnv(m.col.Dir, oldName, name); err != nil {
 			m.ui.envErr = err.Error()
 			m.invalidator.Invalidate()

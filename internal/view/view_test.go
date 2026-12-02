@@ -905,8 +905,13 @@ func TestTabsKeepPerRequestState(t *testing.T) {
 		t.Fatalf("切回标签后草稿 = %q dirty=%v", model.req.url, model.req.dirty)
 	}
 
-	// 关掉当前标签：回到剩下的那个。
+	// 关掉当前标签（它有未保存改动）：先问一句，选「不保存关闭」再走。
 	click(t, driver, "关闭 健康检查")
+	pump(t, driver)
+	if !model.ui.unsavedOpen {
+		t.Fatalf("有未保存改动时关闭标签应先确认：%v", painted(driver))
+	}
+	click(t, driver, "不保存关闭")
 	pump(t, driver)
 	if len(model.tabs) != 1 || model.curTab != 0 {
 		t.Fatalf("关闭后应剩一个标签：tabs=%d cur=%d", len(model.tabs), model.curTab)

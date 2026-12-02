@@ -142,6 +142,69 @@ func (m *Model) activateTab(i int) {
 	m.invalidator.Invalidate()
 }
 
+// tabDirty 报告第 i 个标签有没有未保存的改动。
+//
+// 当前标签的改动活在 Model 上（切换标签时才 storeTab 回 tabState），其余标签读快照；
+// 文档标签看正文与已保存文本是否一致，请求标签看草稿的 dirty。
+func (m *Model) tabDirty(i int) bool {
+	if i < 0 || i >= len(m.tabs) {
+		return false
+	}
+	tab := m.tabs[i]
+	isDoc := tab.entry != nil && tab.entry.Kind == explorer.KindDoc
+	if i == m.curTab && !m.overview {
+		if isDoc {
+			return m.docDirty()
+		}
+		return m.req.dirty
+	}
+	if isDoc {
+		return tab.editor.file != "" && tab.editor.text != tab.editor.saved
+	}
+	return tab.req.dirty
+}
+
+// requestCloseTab 是标签关闭按钮 / 右键「关闭」的入口：有未保存改动先问一句，
+// 没有就直接关。批量关闭（关闭其他 / 关闭全部）不拦，避免一次弹很多确认。
+func (m *Model) requestCloseTab(i int) {
+	if i < 0 || i >= len(m.tabs) {
+		return
+	}
+	if !m.tabDirty(i) {
+		m.closeTab(i)
+		return
+	}
+	m.ui.unsavedSlot = i
+	m.ui.unsavedOpen = true
+	m.invalidator.Invalidate()
+}
+
+// unsavedSaveAndClose 是确认弹窗里的「保存并关闭」：切到那个标签、走正常保存
+// （冲突时留在原处并显示错误），保存成功再关。
+func (m *Model) unsavedSaveAndClose() {
+	slot := m.ui.unsavedSlot
+	m.ui.unsavedOpen = false
+	if slot < 0 || slot >= len(m.tabs) {
+		m.invalidator.Invalidate()
+		return
+	}
+	if slot != m.curTab {
+		m.activateTab(slot)
+	}
+	m.storeTab()
+	if tab := m.tabs[slot]; tab.entry != nil && tab.entry.Kind == explorer.KindDoc {
+		m.saveDoc()
+	} else {
+		m.saveRequest()
+	}
+	if m.tabDirty(slot) {
+		// 保存没成功（冲突 / 磁盘错误）：标签留着，错误已经在详情里。
+		m.invalidator.Invalidate()
+		return
+	}
+	m.closeTab(slot)
+}
+
 // closeTab 关掉第 i 个标签；关的是当前标签就切到邻位，全关掉后回到空态。
 func (m *Model) closeTab(i int) {
 	if i < 0 || i >= len(m.tabs) {

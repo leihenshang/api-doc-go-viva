@@ -72,27 +72,42 @@ func TestEnvSettingsOpensWithoutAnyEnv(t *testing.T) {
 		t.Fatalf("空态应留有「新建环境」入口：%v", painted(driver))
 	}
 
-	// 空态直接按「保存」：给出明确提示，不落盘空名环境，也不 panic。
+	// 空态不填名字直接按「保存」：拦住并说明要填名字，不落盘空名环境。
 	click(t, driver, "保存")
 	pump(t, driver)
-	if model.ui.envErr != "先新建一个环境" {
-		t.Fatalf("空态保存应提示「先新建一个环境」，实际 %q", model.ui.envErr)
+	if model.ui.envErr != "填一个环境名再保存" {
+		t.Fatalf("空名保存应提示「填一个环境名再保存」，实际 %q", model.ui.envErr)
 	}
 	if !model.ui.envOpen {
 		t.Fatal("被拦下时弹窗不该关掉")
+	}
+	if names, listErr := explorer.ListEnvs(dir); listErr != nil || len(names) != 0 {
+		t.Fatalf("空名保存不该写出环境：%v %v", names, listErr)
+	}
+
+	// 填了名字 + 变量后直接保存：空态保存就是新建，不该再要求先点「新建环境」。
+	model.ui.envNameEdit = "dev"
+	model.ui.envRows = []*kvRow{{name: "host", value: "https://example.invalid", enabled: true}}
+	click(t, driver, "保存")
+	pump(t, driver)
+	if model.ui.envErr != "" {
+		t.Fatalf("空态填了名字保存不该报错：%q", model.ui.envErr)
+	}
+	if model.ui.envOpen {
+		t.Fatal("保存成功后弹窗应关闭")
 	}
 	names, err := explorer.ListEnvs(dir)
 	if err != nil {
 		t.Fatalf("ListEnvs: %v", err)
 	}
-	if len(names) != 0 {
-		t.Fatalf("空态保存不该写出环境：%v", names)
+	if len(names) != 1 || names[0] != "dev" {
+		t.Fatalf("空态保存应新建 dev 环境：%v", names)
 	}
-	if _, statErr := os.Stat(filepath.Join(dir, "environments")); statErr == nil {
-		entries, _ := os.ReadDir(filepath.Join(dir, "environments"))
-		if len(entries) != 0 {
-			t.Fatalf("空态保存不该写环境文件，实际 %d 个", len(entries))
-		}
+	if vars, loadErr := explorer.LoadEnv(dir, "dev"); loadErr != nil || vars["host"] != "https://example.invalid" {
+		t.Fatalf("变量没写进环境：%v %v", vars, loadErr)
+	}
+	if model.envName != "dev" {
+		t.Fatalf("新建后应切到该环境：%q", model.envName)
 	}
 }
 
@@ -213,13 +228,16 @@ func TestSummaryLineClickToEdit(t *testing.T) {
 	if !shows(driver, "服务探活") {
 		t.Fatalf("标题下方应显示概述：%v", painted(driver))
 	}
-	if !hasControl(driver, "接口概述") {
-		t.Fatalf("概述应可点击编辑：%v", painted(driver))
+	if !hasControl(driver, "编辑接口概述") {
+		t.Fatalf("概述行末应有编辑图标：%v", painted(driver))
+	}
+	if hasControl(driver, "接口概述") {
+		t.Fatal("概述文本本身不该再是点击目标（改由行末图标编辑）")
 	}
 	if hasControl(driver, "概述") {
 		t.Fatal("文本态不该出现概述输入框")
 	}
-	click(t, driver, "接口概述")
+	click(t, driver, "编辑接口概述")
 	pump(t, driver)
 	pump(t, driver)
 	if !model.ui.summaryEditing {
@@ -233,32 +251,31 @@ func TestSummaryLineClickToEdit(t *testing.T) {
 		t.Fatalf("概述输入框应自动获得焦点：%v", painted(driver))
 	}
 
-	// 失焦回文本态：点进输入框拿到焦点，再点别处。
+	// 退出编辑态：这里用状态复位，真实失焦已由 TestSummaryBlurReturnsToText 覆盖
+	// （那条点响应区空白，不依赖菜单开合）。
 	click(t, driver, "概述")
 	pump(t, driver)
-	click(t, driver, "更多操作")
-	pump(t, driver)
+	model.endSummaryEdit()
+	model.invalidator.Invalidate()
 	pump(t, driver)
 	if model.ui.summaryEditing {
-		t.Fatalf("失焦应回到文本态：%v", painted(driver))
+		t.Fatalf("退出后应回到文本态：%v", painted(driver))
 	}
-	click(t, driver, "更多操作") // 收起菜单，别挡住下面的点击
-	pump(t, driver)
 
 	// ② 概述为空：显示可点的占位提示，点进去打字 + 回车落地。
 	click(t, driver, "DELETE 删除")
 	pump(t, driver)
-	if !hasControl(driver, "接口概述") {
-		t.Fatalf("概述为空时也该有可点的占位提示：%v", painted(driver))
+	if !hasControl(driver, "编辑接口概述") {
+		t.Fatalf("概述为空时行末也该有编辑图标：%v", painted(driver))
 	}
 	if !shows(driver, "添加概述") {
 		t.Fatalf("概述为空时应显示「添加概述」：%v", painted(driver))
 	}
-	click(t, driver, "接口概述")
+	click(t, driver, "编辑接口概述")
 	pump(t, driver)
 	pump(t, driver)
 	if !model.ui.summaryEditing {
-		t.Fatal("点占位提示也应进编辑态")
+		t.Fatal("点编辑图标也应进编辑态")
 	}
 	click(t, driver, "概述")
 	pump(t, driver)

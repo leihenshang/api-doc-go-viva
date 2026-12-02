@@ -148,7 +148,7 @@ func (m *Model) generateFields() {
 		return
 	}
 	m.req.fields = mergeFields(m.req.fields, rows)
-	m.markEdited()
+	m.markEditedManual()
 	m.copyNote = fmt.Sprintf("已生成 %d 个字段（同名字段保留原有说明）", len(rows))
 	m.invalidator.Invalidate()
 }
@@ -178,7 +178,7 @@ func (m *Model) generateRespFields(overwrite bool) {
 	m.req.resp.ctype = normalizeContentType(m.resp.ContentType)
 	m.req.resp.status = m.resp.Status
 	m.req.resp.headers = respHeaderRows(m.resp.Headers)
-	m.markEdited()
+	m.markEditedManual()
 	m.copyNote = fmt.Sprintf("响应字段已更新：%d 行", len(m.req.resp.fields))
 	m.invalidator.Invalidate()
 }
