@@ -1,10 +1,6 @@
 # api-doc-go-viva
 
-用 [Viva](https://github.com/vivaui/viva)（Go 优先、原生 GPU 绘制的桌面框架，无 WebView）复刻
-api-doc-go 桌面客户端的**可行性验证版**：同一份集合文件、同一个 Go 内核，界面换成 Viva 的原生窗口。
-
-**结论：可行。** 集合格式与 HTTP 执行层原样复用（`api-doc-go-share/collection`），
-界面层用 Viva 的声明式 API 写成普通 Go 代码，无头测试能完整驱动「点行 → 点发送 → 断言响应」。
+用 [Viva](https://github.com/vivaui/viva)（Go 优先、原生 GPU 绘制的桌面框架)编写一个api测试工具。
 
 ![集合概览：四张数字卡 + 常用动作，固定的「集合」页](doc/图片/viva-overview.png)
 
@@ -26,12 +22,6 @@ bin/dev status | log | stop | restart
 COLLECTION=../api-doc-go-proj ENV_NAME= bin/dev start   # 换集合 / 关环境
 ```
 
-`GOWORK=off` 只在本机需要：上一级的 `go.work` 只 `use` 三个正式模块，本模块不在其中。
-`go.mod` 依赖 `api-doc-go-share` 的正式版本、没有 `replace`，换台机器 `go mod download` 即可构建。
-
-首次启动没给 `-collection` 时，先找上次打开的集合，再回落到示例集合，都没有就打开「尚未打开集合」
-首屏（点「打开集合」选目录），不会直接退出——Windows 双击 exe 同理。
-
 ## 文档
 
 `doc/` 按 `规范 / 设计 / 测试记录 / 踩坑 / 升级记录 / 问题记录` 分类，全部文档的入口是
@@ -51,11 +41,6 @@ COLLECTION=../api-doc-go-proj ENV_NAME= bin/dev start   # 换集合 / 关环境
 | [`doc/规范/ime-linux.md`](doc/规范/ime-linux.md) | Linux 下系统输入法打不出中文的原因与证据 |
 | [`doc/规范/third-party.md`](doc/规范/third-party.md) | 第三方依赖与许可：直接 / 间接依赖、嵌入的 dagre.min.js、经 viva 引入的图标（Lucide，ISC）、分发义务 |
 | [`ui_reference/README.md`](ui_reference/README.md) | Wails 版 UI 参考：截图、metrics、令牌 |
-
-## AI 助手
-
-仓库带 Viva 官方的 `building-with-viva` skill（`.claude/skills/` 与 `.agents/skills/` 各一份只读拷贝，
-对应 v0.6.9）：写界面、改交互之前先读它。项目约定、硬规则与提交前检查见 [`AGENTS.md`](AGENTS.md)。
 
 ## 许可
 
