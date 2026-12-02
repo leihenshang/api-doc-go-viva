@@ -912,7 +912,11 @@ func New(col *explorer.Collection, envName string, vars map[string]string) *Mode
 	m.ui.imeDetail = ime.Detect().Detail
 	m.split.Pos = px(260)
 	m.rsplit.Pos = px(260)
+	// 请求 / 响应左右分栏默认各占一半：Ratio 非零时框架按容器比例摆放首栏，
+	// 窗口缩放后仍然对半；拖拽（或方向键）会把这个比例回写成用户新选的比例。
+	// Pos 只是首帧兜底（声明与绘制之间读到的是它）：第一次布局就会被 Ratio 算出的值覆盖。
 	m.hsplit.Pos = px(460)
+	m.hsplit.Ratio = 0.5
 	m.docSplit.Pos = px(420)
 	m.mdSplit.Pos = px(420)
 	m.overview = true
@@ -1748,6 +1752,20 @@ func (m *Model) paneWidth(c ui.C) float32 {
 	chrome := 2*panePadding + px(2)
 	if m.settings.SplitSideBySide {
 		return m.hsplit.Pos - chrome
+	}
+	return m.contentWidth(c) - chrome
+}
+
+// responseWidth 是响应栏卡片内部可用的文字宽度：与 paneWidth 同口径，只是换成右边那一栏。
+//
+// 左右分栏的栏宽取框架每次布局回写的 Span（分栏容器实宽）与 Pos（首栏实宽）；
+// 以前这里借用了 paneWidth（请求栏宽）——请求栏拖宽时响应栏其实在变窄，方向正好相反，
+// 而且默认对半时按请求栏算出来的 410 会把响应头误判成窄栏，把 reason / 耗时 / 体积丢掉。
+func (m *Model) responseWidth(c ui.C) float32 {
+	chrome := 2*panePadding + px(2)
+	// Span 还没量到（刚切到左右分栏的第一帧）时退回整幅估算，免得闪一下窄栏。
+	if m.settings.SplitSideBySide && m.hsplit.Span > 0 {
+		return max(m.hsplit.Span-m.hsplit.Pos-splitterThickness-chrome, 0)
 	}
 	return m.contentWidth(c) - chrome
 }

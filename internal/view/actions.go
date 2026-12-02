@@ -134,6 +134,7 @@ func (m *Model) setUIScale(pct int) {
 		k := uiScale / old
 		m.split.Pos *= k
 		m.rsplit.Pos *= k
+		// hsplit 带 Ratio，布局会按比例重算 Pos；这里乘只是让「首帧兜底值」也跟着缩放。
 		m.hsplit.Pos *= k
 	}
 	m.settings.UIScale = pct

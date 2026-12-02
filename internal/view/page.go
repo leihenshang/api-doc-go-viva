@@ -720,9 +720,10 @@ func (m *Model) tabItem(c ui.C, tab *tabState, slot int, active bool) {
 			}
 			if m.tabDirty(slot) {
 				// 未保存的标签在名字后面点一个实心圆点：一眼能看出「这个还没存」。
-				// 用 ● 而不是 •：后者在 12px 字号下墨迹只有 4px 左右，标签栏里几乎看不见；
-				// ● 同字号约 10px，视觉直径差不多是它的 2.5 倍，不撑高行（行高 35）。
-				ui.Text(c, "●").FontSize(fs(12)).Color(theme.Primary)
+				// 用 ● 而不是 •：后者同字号下墨迹只有 4px 左右，标签栏里几乎看不见。
+				// 字号定在 9（12px 缩小 25%）：墨迹约 7.5px，仍然一眼可见，又不抢标签文字的视线，
+				// 也不撑高行（行高 35）。
+				ui.Text(c, "●").FontSize(fs(9)).Color(theme.Primary)
 			}
 			if ui.Button(c, "关闭 "+title).Icon(IconX).IconOnly().Ghost().Tooltip("关闭标签").Clicked() {
 				c.After(func() { m.requestCloseTab(slot) })
@@ -846,7 +847,12 @@ func (m *Model) requestResponsePanes(c ui.C, entry *explorer.Entry) {
 			// MinWidth(0)：这一列不该锁死 hsplit.Pos。窗口放不下时（缩小窗口、界面放大），
 			// 锁死的下限会顺着 Row 往上传递，最后从侧栏身上扣宽度；让分隔条按 span 自己
 			// 钳制 Pos 更贴近用户预期。下限由 Splitter 的 Mins(320) 兜底。
-			ui.Column(c).Width(m.hsplit.Pos).MinWidth(0).FillHeight().Children(func() {
+			// 宽度写的 m.hsplit.Pos 只是首帧兜底：hsplit 带 Ratio（默认 0.5），框架每次布局
+			// 都会按容器比例重算首栏宽度并回写 Pos，所以缩放窗口时两栏保持用户选定的比例。
+			// Shrink(0)：这一列的宽度只由分隔条决定。可收缩的话，响应列的自然宽（未发送时那句
+			// 「尚未发送：点地址栏右侧…」实测 700+，MaxLines 只限显示行数、不改自然宽）会按比例
+			// 从请求列抽走一百多像素 —— 模型里 Pos=436，屏幕上只剩 322，对半就成了假象。
+			ui.Column(c).Width(m.hsplit.Pos).MinWidth(0).Shrink(0).FillHeight().Children(func() {
 				m.requestPane(c)
 			})
 			// 分隔条用框架的 ui.Splitter：它按容器实宽自己钳制 Pos。之前手算

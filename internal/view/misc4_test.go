@@ -123,14 +123,17 @@ func TestDirtyTabShowsDotAndAsksOnClose(t *testing.T) {
 	if !shows(driver, "●") {
 		t.Fatalf("脏标签的名字后面应有保存点：%v", painted(driver))
 	}
-	// 保存点要够显眼：● 在 12px 字号下文本盒宽约 12（旧的 • 只有 6）。
+	// 保存点不能缩到看不见：● 在 fs(9) 下文本盒宽约 9（fs(12) 时约 12，旧的 • 只有 6）。
+	// 这次按需求把字号又缩小了 25%（12 → 9），阈值跟着落到 [7,10)。
 	for _, label := range driver.Snapshot().Labels {
 		if label.Value != "●" {
 			continue
 		}
-		if label.Bounds.Width < 10 || label.Bounds.Height < 10 {
-			t.Fatalf("保存点太小：%.1f×%.1f（旧 • 是 6×19，现在应明显更大）",
-				label.Bounds.Width, label.Bounds.Height)
+		if w := label.Bounds.Width; w < 7 || w >= 10 {
+			t.Fatalf("保存点宽度不对：%.1f（fs(9) 的盒宽约 9，应落在 [7,10)）", w)
+		}
+		if h := label.Bounds.Height; h < 7 {
+			t.Fatalf("保存点高度太小：%.1f（fs(9) 下应有 9 以上）", h)
 		}
 	}
 

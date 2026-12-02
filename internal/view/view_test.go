@@ -1550,7 +1550,10 @@ func openWindow(t *testing.T, model *Model) *app.Driver {
 	t.Helper()
 	// 界面缩放是进程级状态：无头用例固定按 100% 跑，别被本机偏好带跑。
 	applyUIScale(100)
-	model.split.Pos, model.rsplit.Pos, model.hsplit.Pos = px(260), px(260), px(460)
+	model.split.Pos, model.rsplit.Pos = px(260), px(260)
+	// 左右分栏只复位首帧兜底的 Pos：Ratio 留在 New() 给的生产默认值（0.5 = 各占一半），
+	// 用例里再写一次会把这个默认值挡在受测范围之外。
+	model.hsplit.Pos = px(460)
 	model.tree.RowHeight, model.tree.Indent = px(30), px(16)
 	model.applyTheme() // 主题度量也要回到 100%
 	model.settings.SplitSideBySide = false
@@ -3679,7 +3682,9 @@ func TestResponseStatusSurvivesNarrowPane(t *testing.T) {
 	t.Cleanup(func() { model.setSplitLayout(false) })
 	model.setSplitLayout(true)
 	pump(t, driver)
-	model.hsplit.Pos = 380
+	// 左右分栏按比例摆放，光改 Pos 会被下一次布局覆盖，这里直接给比例：
+	// 1180 宽窗口下 0.44 约等于 380px，比默认的对半（约 436px）窄一截。
+	model.hsplit.Ratio = 0.44
 	pump(t, driver)
 
 	if !shows(driver, "200") {
@@ -3692,6 +3697,77 @@ func TestResponseStatusSurvivesNarrowPane(t *testing.T) {
 	}
 	if !shows(driver, `{"ok":true,"n":1}`) {
 		t.Fatalf("窄栏下原始报文没显示：%v", painted(driver))
+	}
+}
+
+// settleSplit 反复重绘直到左右分栏排到稳态：Pos 已由框架按 Ratio 回写
+// （Pos == Ratio × (Span − 分隔条)），并且**连续两帧**都稳态。
+//
+// 为什么要两帧：pump 是「先画、后排版」，Pos 刚算好的那一帧，画出来的内容用的还是
+// 上一帧的 Pos。切布局后的第一帧更是读到切换前的兜底 Pos（460）——只 pump 一两次，
+// 断言会被这帧陈旧状态救活（这正是本用例第一版正向断言咬不住旧口径的原因）。
+func settleSplit(t *testing.T, driver *app.Driver, model *Model) {
+	t.Helper()
+	settled := 0
+	for range 10 {
+		model.invalidator.Invalidate()
+		pump(t, driver)
+		span := model.hsplit.Span - splitterThickness
+		want := model.hsplit.Ratio * span
+		if span > 0 && abs32(model.hsplit.Pos-want) < 1 {
+			settled++
+			if settled >= 2 {
+				return
+			}
+			continue
+		}
+		settled = 0
+	}
+	t.Fatalf("左右分栏没排到稳态：Pos=%v Span=%v Ratio=%v",
+		model.hsplit.Pos, model.hsplit.Span, model.hsplit.Ratio)
+}
+
+// abs32 是给布局断言用的绝对值：故意不用 math.Abs，免得为一行算术引入依赖。
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// TestSideBySideHalfKeepsResponseHeader 左右分栏默认对半时，响应头仍要显示 reason 与
+// 「耗时 · 体积」。这一行原来按**请求栏宽**判断窄栏：对半后 410 卡在 420 阈值下面被误判成
+// 窄栏，已发送的响应白白丢掉 OK / 耗时 / 体积（用户可见的信息缺失）。
+func TestSideBySideHalfKeepsResponseHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+
+	col, err := explorer.Load(writeCollection(t, srv.URL))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	model := New(col, "", nil)
+	driver := openWindow(t, model)
+	click(t, driver, "GET 健康检查")
+	pump(t, driver)
+	click(t, driver, "发送")
+	waitFor(t, driver, "200")
+
+	t.Cleanup(func() { model.setSplitLayout(false) })
+	model.setSplitLayout(true)
+	settleSplit(t, driver, model)
+	// 正向：这一帧的 paint 读到的必须是真实的 436（内宽 410），不是切换前的 460 兜底。
+	if !shows(driver, "OK") || !shows(driver, "ms · ") {
+		t.Fatalf("对半后响应头不该丢掉 reason / 耗时 / 体积：%v", painted(driver))
+	}
+
+	// 反向：响应栏真的被拖窄时仍要收起这三项，别把窄栏那条路堵死。
+	model.hsplit.Ratio = 0.62
+	settleSplit(t, driver, model)
+	if shows(driver, "ms · ") {
+		t.Fatalf("响应栏窄到只剩三成多时不该还挤着耗时：%v", painted(driver))
 	}
 }
 

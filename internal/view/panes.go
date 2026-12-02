@@ -846,7 +846,9 @@ func (m *Model) responsePanel(c ui.C, entry *explorer.Entry) {
 	}
 	// 窄栏（左右分栏把响应拖窄、或窗口本身就窄）只留最要紧的信息：
 	// 状态码 + 下拉。reason / 耗时 / 体积 / 分段名会让这一行溢出，把下拉顶到窗外。
-	narrow := m.paneWidth(c) < 420
+	// 栏宽量的是响应栏自己（responseWidth）：默认对半时内宽约 410，这一行放得下；
+	// 借请求栏宽推断的话，对半后 410 会正好卡在阈值下面，把这三项白白丢掉。
+	narrow := m.responseWidth(c) < responseNarrowWidth
 	ui.Column(c).Fill().Pad(panePadding).Gap(px(8)).Radius(theme.Metrics.RadiusSurface).
 		Background(theme.Card).Border(1, m.pal.border).Children(func() {
 		ui.Row(c).FillWidth().Gap(px(8)).Items(ui.Center).Children(func() {
@@ -1053,6 +1055,11 @@ func truncationNote(out send.Outcome) string {
 	}
 	return note
 }
+
+// responseNarrowWidth 是响应头那一行还放得下「状态码 + reason + 耗时 / 体积」的最低栏宽
+// （按卡片内宽算，见 responseWidth）。默认左右对半时内宽约 410、旧默认（首栏 460）时约 386，
+// 两种排布实测都放得下，所以阈值定在 380 —— 留出余量，别像上一版的 420 那样正好卡在边界上。
+const responseNarrowWidth = 380
 
 // responseViewSwitchMin 是「格式化 / 原始」两段并排的最低栏宽；再窄就收成一个图标按钮。
 const responseViewSwitchMin = 620

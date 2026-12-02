@@ -69,7 +69,32 @@ func TestRequestSplitDrags(t *testing.T) {
 	}
 }
 
-// TestRequestSplitDragsSideBySide 左右分栏的分隔条同样可拖。
+// splitWidths 量出左右两栏**真实渲染**的宽度（像素），而不是读 model.hsplit.Pos。
+//
+// 分隔条的命中矩形以分栏线为中心，所以「左宽 - 右宽」由两侧对称的内边距抵掉，
+// 只剩分隔线的位置：差 = 2×线x − 侧栏宽 − 分隔条 − 窗口宽。再配上框架回写的
+// 容器实宽 Span 就能解出两侧各自的宽度。只读 Pos 会得到假绿：Pos 由框架在布局里
+// 回写，首栏若被内容的自然宽撑缩（未发送时响应栏那句长提示语），模型说 436、
+// 屏幕上可能只剩 322，两种量法差一百多像素。
+func splitWidths(t *testing.T, driver *app.Driver, model *Model) (left, right float32) {
+	t.Helper()
+	label := "拖动调整请求与响应的宽度"
+	snap := driver.Snapshot()
+	for _, hit := range snap.Hits {
+		if hit.Label != label || hit.IsLabel {
+			continue
+		}
+		line := hit.Bounds.X + hit.Bounds.Width/2
+		diff := 2*line - model.split.Pos - splitterThickness - float32(snap.Width)
+		total := model.hsplit.Span - splitterThickness
+		return (total + diff) / 2, (total - diff) / 2
+	}
+	t.Fatalf("没有名为 %q 的分隔条：%v", label, painted(driver))
+	return 0, 0
+}
+
+// TestRequestSplitDragsSideBySide 左右分栏的分隔条同样可拖；默认两栏各占一半，
+// 窗口缩放后仍对半，缩到最小窗口时首栏也要守住 Mins(320)。
 func TestRequestSplitDragsSideBySide(t *testing.T) {
 	col, err := explorer.Load(writeCollection(t, "http://example.invalid"))
 	if err != nil {
@@ -79,6 +104,35 @@ func TestRequestSplitDragsSideBySide(t *testing.T) {
 	driver := openWindow(t, model)
 	model.settings.SplitSideBySide = true
 	click(t, driver, "GET 健康检查")
+	pump(t, driver)
+
+	// 此刻是「未发送」状态：响应栏里那句长提示语的自然宽最容易把请求栏撑瘦，
+	// 所以这一帧正是量对半最有意义的一帧。
+	if left, right := splitWidths(t, driver, model); left-right < -4 || left-right > 4 {
+		t.Fatalf("默认应左右各占一半：请求栏 %.1f / 响应栏 %.1f（差 %.1f）", left, right, left-right)
+	}
+
+	// 放大窗口仍按比例对半；缩小到最小宽度时首栏收在 Mins(320)，不能更瘦。
+	if err := driver.Resize(1400, 760); err != nil {
+		t.Fatalf("Resize: %v", err)
+	}
+	pump(t, driver)
+	if left, right := splitWidths(t, driver, model); left-right < -4 || left-right > 4 {
+		t.Fatalf("放大窗口后应仍对半：请求栏 %.1f / 响应栏 %.1f（差 %.1f）", left, right, left-right)
+	}
+	if err := driver.Resize(900, 640); err != nil {
+		t.Fatalf("Resize: %v", err)
+	}
+	pump(t, driver)
+	// 最小窗口下首栏收在 Mins(320)：这时两栏不等宽是应该的，但不许被响应内容撑瘦
+	// （曾被撑到 178，连下限都没守住）。
+	if left, right := splitWidths(t, driver, model); left < px(320)-1 {
+		t.Fatalf("最小窗口下请求栏不该被内容撑瘦：请求栏 %.1f / 响应栏 %.1f（下限 %v）",
+			left, right, px(320))
+	}
+	if err := driver.Resize(1180, 760); err != nil {
+		t.Fatalf("Resize: %v", err)
+	}
 	pump(t, driver)
 
 	before := model.hsplit.Pos
