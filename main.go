@@ -44,7 +44,7 @@ func main() {
 	} else if err == nil {
 		col = loadStartup(target, explicit)
 	} else {
-		// 双击启动 / 上次集合不可用：进界面后点「打开集合」，不要直接退出。
+		// 双击启动 / 上次集合不可用：进界面后新建一个集合，不要直接退出。
 		log.Printf("没有可用的集合：%v", err)
 	}
 	if col != nil {
@@ -110,7 +110,7 @@ func startupCollections() []string {
 }
 
 // loadStartup 读启动集合：显式指定的路径读不动就退出（用户要看得到错误）；
-// 自动回落 / 上次集合读不动时返回 nil，让界面进空状态再由用户点「打开集合」。
+// 自动回落 / 上次集合读不动时返回 nil，让界面进空状态再由用户新建集合。
 func loadStartup(target string, explicit bool) *explorer.Collection {
 	col, err := explorer.Load(target)
 	if err == nil {
@@ -171,5 +171,5 @@ func resolveDir(dir string) (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("请用 -collection 指定集合目录，或在界面里点「打开集合」")
+	return "", fmt.Errorf("请用 -collection 指定集合目录，或在界面里新建一个集合")
 }

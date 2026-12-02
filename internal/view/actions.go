@@ -971,14 +971,14 @@ func (m *Model) createAndOpenCollection() {
 	}
 	root, err := m.newCollectionRoot()
 	if err != nil {
-		m.ui.newColErr = "无法确定默认位置：" + err.Error() + "；可以在「设置 → 集合存储」里指定一个位置" + "；也可以改用「打开集合」选择其他目录"
+		m.ui.newColErr = "无法确定默认位置：" + err.Error() + "；可以在「设置 → 集合存储」里指定一个位置"
 		m.invalidator.Invalidate()
 		return
 	}
 	dir, err := explorer.CreateCollection(root, name)
 	if err != nil {
 		// 默认位置不可写（家目录只读、配额满、挂载点没挂）是常见的，文案里给出自救路径。
-		m.ui.newColErr = err.Error() + "；也可以改用「打开集合」选择其他目录"
+		m.ui.newColErr = err.Error() + "；可以在「设置 → 集合存储」里换个位置"
 		m.invalidator.Invalidate()
 		return
 	}

@@ -57,8 +57,9 @@ type BindInfo struct {
 	ExampleHashes map[string]string `json:"exampleHashes,omitempty"`
 	VarHashes     map[string]string `json:"varHashes,omitempty"`
 	EnvHashes     map[string]string `json:"envHashes,omitempty"`
-	// FieldMappingHashes 保留字段以对齐 Wails 版的绑定文件结构；
-	// viva 没有字段映射功能，这个映射始终为空。
+	// FieldMappingHashes 保留字段以对齐 Wails 版的绑定文件结构。
+	// 字段字典本身已经有（explorer/field_mapping.go），但同步时这个映射目前始终为空：
+	// 留着字段只为绑定文件跨版本兼容，不代表功能缺失。
 	FieldMappingHashes map[string]string `json:"fieldMappingHashes,omitempty"`
 	// LastError 是上一轮同步的错误摘要（空 = 上次成功）。集合树上的云图标据此上色：
 	// 非空标红。只在同步结束时写，不参与同步逻辑本身。
