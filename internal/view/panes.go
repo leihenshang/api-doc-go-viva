@@ -1067,8 +1067,13 @@ const responseViewSwitchMin = 620
 // responseViewSwitch 是「格式化 / 原始」的切换：栏够宽时两段并排，
 // 左右分栏把响应拖窄时收成一个图标按钮，点一下切到另一种视图 ——
 // 宁可少一个分段，也不能把状态码挤掉。按钮名仍是「原始 / 格式化」，读屏与用例照旧。
+//
+// 宽度必须量**响应栏**（responseWidth）：这两段画在响应卡片里。原先量的是请求栏
+// （paneWidth），默认窗口下因为 Pos 被 Mins 夹在 320..612，那一路其实是死代码；
+// 窗口 ≥1214 且请求列拖宽时（如 1920 + Ratio 0.85，响应内宽只剩 234）旧判断仍
+// 认为「够宽」，两段并排直接把「原始」画到窗口外（实测 x=1930..1997，窗口 1920）。
 func (m *Model) responseViewSwitch(c ui.C) {
-	if m.paneWidth(c) >= responseViewSwitchMin {
+	if m.responseWidth(c) >= responseViewSwitchMin {
 		ui.Choice(c, &m.rawResp, respViewModes, func(raw bool) string {
 			if raw {
 				return respViewNames[1]

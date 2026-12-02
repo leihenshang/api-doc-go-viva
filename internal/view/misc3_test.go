@@ -1,6 +1,9 @@
 package view
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -693,5 +696,70 @@ func TestURLHostCommitsOnBlurToBlank(t *testing.T) {
 	}
 	if got := model.urlField().Text(); got != model.req.url {
 		t.Fatalf("回写后文本框要跟着变：框里 %q 真源 %q", got, model.req.url)
+	}
+}
+
+// TestResponseViewSwitchMeasuresResponseWidth 「格式化 / 原始」两段画在**响应卡片**里，
+// 该并排还是收成图标要看响应栏宽度。旧实现量的是请求栏（paneWidth）：大窗口下请求列
+// 拖宽后它仍是 1300+，两段就会并排画出卡片、甚至窗口外（1920 + Ratio 0.85 时
+// 「原始」落在 1930..1997，窗口只有 1920）。
+func TestResponseViewSwitchMeasuresResponseWidth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `{"ok":true,"n":1}`)
+	}))
+	defer srv.Close()
+
+	col, err := explorer.Load(writeCollection(t, srv.URL))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	model := New(col, "", nil)
+	driver := openWindowSized(t, model, 1920)
+	t.Cleanup(func() { model.setSplitLayout(false) })
+	click(t, driver, "GET 健康检查")
+	pump(t, driver)
+	click(t, driver, "发送")
+	waitFor(t, driver, "200")
+	model.setSplitLayout(true)
+	pump(t, driver)
+
+	countModes := func() (int, float32) {
+		count, rightmost := 0, float32(0)
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.IsLabel || (hit.Label != "格式化" && hit.Label != "原始") {
+				continue
+			}
+			count++
+			if edge := hit.Bounds.X + hit.Bounds.Width; edge > rightmost {
+				rightmost = edge
+			}
+		}
+		return count, rightmost
+	}
+
+	// 把请求栏拖到 0.85：响应内宽只剩两百多，两段必须收成一个图标按钮。
+	model.hsplit.Ratio = 0.85
+	for frame := 0; frame < 3; frame++ {
+		model.invalidator.Invalidate()
+		pump(t, driver)
+	}
+	modes, rightmost := countModes()
+	if modes != 1 {
+		t.Fatalf("响应栏被拖到很窄时应收成 1 个图标按钮，实际 %d 个切换控件（旧实现会并排画出卡片）", modes)
+	}
+	// 卡片右缘 = 窗口宽 - 详情区内边距；控件右缘越过窗口就说明又画到外面了。
+	if limit := float32(driver.Snapshot().Width) - 16; rightmost > limit {
+		t.Fatalf("切换控件右缘 %.0f 越出卡片（上限 %.0f）", rightmost, limit)
+	}
+
+	// 反向：窗口同样 1920、但请求栏没拖（各占一半），响应内宽约 780，
+	// 应该恢复成两段并排 —— 窄栏只是一条分支，不是永远收图标。
+	model.hsplit.Ratio = 0.5
+	for frame := 0; frame < 3; frame++ {
+		model.invalidator.Invalidate()
+		pump(t, driver)
+	}
+	if modes, _ = countModes(); modes != 2 {
+		t.Fatalf("对半时响应内宽约 780，两段应并排，实际 %d 个", modes)
 	}
 }

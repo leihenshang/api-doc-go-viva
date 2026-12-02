@@ -1548,6 +1548,13 @@ func TestToggleJSONFold(t *testing.T) {
 
 func openWindow(t *testing.T, model *Model) *app.Driver {
 	t.Helper()
+	return openWindowSized(t, model, 0)
+}
+
+// openWindowSized 与 openWindow 相同，但可以指定窗口宽度（0 表示用 model 的默认 1180）。
+// 大窗口下的布局分支（例如响应栏被拖得很窄时控件怎么收）只有把窗口开大才走得到。
+func openWindowSized(t *testing.T, model *Model, width int) *app.Driver {
+	t.Helper()
 	// 界面缩放是进程级状态：无头用例固定按 100% 跑，别被本机偏好带跑。
 	applyUIScale(100)
 	model.split.Pos, model.rsplit.Pos = px(260), px(260)
@@ -1557,7 +1564,11 @@ func openWindow(t *testing.T, model *Model) *app.Driver {
 	model.tree.RowHeight, model.tree.Indent = px(30), px(16)
 	model.applyTheme() // 主题度量也要回到 100%
 	model.settings.SplitSideBySide = false
-	driver, err := app.NewDriver(model.config(), nil)
+	cfg := model.config()
+	if width > 0 {
+		cfg.Width = width
+	}
+	driver, err := app.NewDriver(cfg, nil)
 	if err != nil {
 		t.Fatalf("NewDriver: %v", err)
 	}
